@@ -1,12 +1,12 @@
 # Tests and observations
 
 This directory keeps testing tools and future regression fixtures separate from
-the Godot game. No production C# changes or automated regression tests are
-introduced by the observation tool.
+the Godot game. No production C# changes or automated gameplay-regression tests are
+introduced by the observation tools.
 
 ## Directory layout
 
-- `tools/mame/`: Lua tooling for recording observations with MAME.
+- `tools/mame/`: Lua recorder and Python recording validation tools.
 - `fixtures/`: future, curated test inputs and expected results.
   See [fixture guidelines](fixtures/README.md).
 
@@ -53,6 +53,35 @@ them. Unknown gate states remain unknown in the raw data.
 Preserve the original recording for analysis. Do not assume all diagnostic
 fields belong in the final fixtures. No ROMs, MAME save states or recordings
 are included in this directory at this stage.
+
+## Validate a recording
+
+The Python 3 tool in `tools/mame/validate_recording.py` checks the recording
+envelope, JSON syntax, consecutive sample indexes and video-frame numbers,
+and the declared sample count. It reports unexpected stop reasons as warnings.
+It does not validate gameplay or infer simulation ticks.
+
+From the repository root on Windows (replace the example path):
+
+```powershell
+py -3 tests/tools/mame/validate_recording.py "C:\path\to\observation.jsonl"
+```
+
+For an ordinary JSON document suitable for a JSON editor, add an output path:
+
+```powershell
+py -3 tests/tools/mame/validate_recording.py "C:\path\to\observation.jsonl" --export-json "C:\path\to\observation.json"
+```
+
+The export is a JSON array of the original records, not a minimal fixture.
+It preserves the data and refuses to overwrite an existing file.
+No third-party Python packages are required.
+
+Run the structural tests (no MAME required):
+
+```powershell
+py -3 -B -m unittest discover -s tests/tools/mame -p "test_*.py"
+```
 
 ## Next step
 

@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "name": "illustrative-format-only",
+  "source": "synthetic-example",
+  "initial": {
+    "start": "reset",
+    "level": 1,
+    "difficulty": { "hardSpeed": false, "hardChase": false }
+  },
+  "steps": [
+    {
+      "input": {
+        "player": { "x": 12, "y": 34, "direction": "Right" },
+        "gates": ["BlocksHorizontal", "BlocksVertical"],
+        "releaseRequested": true
+      },
+      "expected": {
+        "enemies": [
+          { "id": 0, "x": 50, "y": 60, "direction": "Up", "active": true },
+          { "id": 1, "active": false }
+        ]
+      }
+    }
+  ]
+}

@@ -5,4 +5,8 @@
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Test sources belong to their own .NET project, not the game assembly. -->
+    <Compile Remove="tests/**/*.cs" />
+  </ItemGroup>
 </Project>
