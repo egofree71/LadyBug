@@ -3,6 +3,7 @@ using Xunit;
 
 namespace LadyBug.Tests;
 
+[Collection("Enemy simulation")]
 public sealed class EnemySpeedSystemTests
 {
     [Theory]

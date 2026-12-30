@@ -12,8 +12,8 @@ namespace LadyBug.Gameplay.Enemies;
 /// </summary>
 /// <remarks>
 /// This class is the bridge between the level tick and the lower-level enemy
-/// helpers. It owns the logical slots, view nodes, navigation grid, chase timers,
-/// lair visibility, skull handling, and death/reset behavior.
+/// helpers. It owns the logical slots, view nodes, lair visibility, skull handling
+/// and death/reset behavior, and delegates movement to the simulation.
 /// </remarks>
 public sealed class EnemyRuntime
 {
@@ -26,21 +26,8 @@ public sealed class EnemyRuntime
     // Visible level number used for slot-specific enemy sprite selection.
     private readonly int _levelNumber;
 
-    // Per-tick navigation map rebuilt from the static maze plus current rotating gates.
-    private readonly EnemyNavigationGrid _navigationGrid;
-
-    // One-pixel movement and direction-decision helper.
-    private readonly EnemyMovementAi _movementAi;
-
-    // Arcade-inspired non-chase base preference generator.
-    private readonly EnemyBasePreferenceSystem _basePreferenceSystem;
-
-    // Temporary chase timer system with round-robin enemy activation.
-    private readonly EnemyChaseSystem _chaseSystem;
-
-    // Arcade speed chain: one global fractional accumulator, one sub-step count
-    // per tick shared by all four enemies.
-    private readonly EnemySpeedSystem _speedSystem = new();
+    // Scene-independent owner of movement, navigation and timing systems.
+    private readonly EnemyMovementSimulation _movementSimulation;
 
     // Four arcade-like logical enemy slots.
     private readonly MonsterEntity[] _monsters = new MonsterEntity[EnemyMovementTuning.MaxEnemyCount];
@@ -70,29 +57,13 @@ public sealed class EnemyRuntime
     {
         _root = root ?? throw new ArgumentNullException(nameof(root));
         _level = level ?? throw new ArgumentNullException(nameof(level));
-        MazeGrid = mazeGrid ?? throw new ArgumentNullException(nameof(mazeGrid));
-        GateSystem = gateSystem ?? throw new ArgumentNullException(nameof(gateSystem));
-
         _levelNumber = Math.Max(1, levelNumber);
-        _navigationGrid = new EnemyNavigationGrid(mazeGrid.Width, mazeGrid.Height);
-        _movementAi = new EnemyMovementAi(level);
-        _basePreferenceSystem = new EnemyBasePreferenceSystem(_levelNumber);
-        _chaseSystem = new EnemyChaseSystem(_levelNumber);
+        _movementSimulation = new EnemyMovementSimulation(_level, mazeGrid, gateSystem, _levelNumber);
 
         CreateSlotsAndViews();
         UpdateWaitingLairVisibility();
         SynchronizeViewsFromEntities();
     }
-
-    /// <summary>
-    /// Gets the static logical maze used to rebuild enemy navigation.
-    /// </summary>
-    private MazeGrid MazeGrid { get; }
-
-    /// <summary>
-    /// Gets the rotating-gate system used to rebuild enemy navigation.
-    /// </summary>
-    private GateSystem GateSystem { get; }
 
     /// <summary>
     /// Enumerates enemies that can currently kill the player on contact.
@@ -131,40 +102,11 @@ public sealed class EnemyRuntime
         Func<Vector2I, bool> tryConsumeSkullAt,
         Action? onEnemyKilledBySkull = null)
     {
-        _navigationGrid.RebuildAllowedDirections(MazeGrid, GateSystem);
-        _navigationGrid.BuildBfsGuidanceFromPlayer(_level.ArcadePixelToLogicalCell(playerArcadePixelPos));
-
-        _basePreferenceSystem.PrepareBasePreferredDirections(_monsters, playerCurrentDirection);
-
-        _chaseSystem.AdvanceOneTick(_monsters);
-        _chaseSystem.ApplyBfsOverride(
+        _movementSimulation.AdvanceOneTick(
             _monsters,
-            _navigationGrid,
-            _level.ArcadePixelToLogicalCell);
-
-        // Arcade order (0x40B1 / 0x40B4): the sub-step count is computed once per
-        // tick from the global accumulator, then each enemy runs ALL of its
-        // sub-steps before the next enemy is processed. The skull check runs on
-        // every sub-step so the existing kill/return-to-lair cycle is preserved
-        // at any speed.
-        int subSteps = _speedSystem.ComputeStepsForThisTick(
-            _levelNumber,
-            _chaseSystem.LifeSecondsCapped);
-
-        foreach (MonsterEntity monster in _monsters)
-        {
-            if (!monster.MovementActive)
-                continue;
-
-            for (int step = 0; step < subSteps; step++)
-            {
-                _movementAi.UpdateMonsterOnePixel(monster, _navigationGrid);
-                TryHandleSkullCollision(monster, tryConsumeSkullAt, onEnemyKilledBySkull);
-
-                if (!monster.MovementActive)
-                    break;
-            }
-        }
+            playerArcadePixelPos,
+            playerCurrentDirection,
+            monster => TryHandleSkullCollision(monster, tryConsumeSkullAt, onEnemyKilledBySkull));
 
         UpdateWaitingLairVisibility();
         SynchronizeViewsFromEntities();
@@ -181,9 +123,7 @@ public sealed class EnemyRuntime
     /// </remarks>
     public void ResetAfterPlayerDeath()
     {
-        _basePreferenceSystem.Reset();
-        _chaseSystem.Reset();
-        _speedSystem.Reset();
+        _movementSimulation.Reset();
         _suppressEnemyViewsDuringPlayerDeath = false;
 
         _root.Visible = true;
