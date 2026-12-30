@@ -17,16 +17,16 @@ public sealed class EnemyMovementAi
         MonsterDir.Down
     };
 
-    // Owning level used for arcade-pixel collision checks through the shared playfield resolver.
-    private readonly Level _level;
+    // Environment used for gameplay coordinate conversion and collision checks.
+    private readonly IEnemyMovementEnvironment _environment;
 
     /// <summary>
-    /// Creates the movement AI using the owning level for coordinate and collision checks.
+    /// Creates the movement AI using an environment for coordinate and collision checks.
     /// </summary>
-    /// <param name="level">Active level that owns maze/gate movement evaluation.</param>
-    public EnemyMovementAi(Level level)
+    /// <param name="environment">Environment providing maze/gate movement evaluation.</param>
+    public EnemyMovementAi(IEnemyMovementEnvironment environment)
     {
-        _level = level;
+        _environment = environment;
     }
 
     /// <summary>
@@ -44,7 +44,7 @@ public sealed class EnemyMovementAi
         EnemyNavigationGrid navigationGrid)
     {
         Vector2I beforePos = monster.ArcadePixelPos;
-        Vector2I cell = _level.ArcadePixelToLogicalCell(beforePos);
+        Vector2I cell = _environment.ArcadePixelToLogicalCell(beforePos);
         MonsterDir currentDirBefore = monster.Direction;
         MonsterDir preferredDir = monster.PreferredDirection;
         MonsterDir bfsDir = navigationGrid.GetBfsDirection(cell);
@@ -308,7 +308,7 @@ public sealed class EnemyMovementAi
         if (dir == MonsterDir.None)
             return false;
 
-        Vector2I cell = _level.ArcadePixelToLogicalCell(monster.ArcadePixelPos);
+        Vector2I cell = _environment.ArcadePixelToLogicalCell(monster.ArcadePixelPos);
         if (!navigationGrid.IsDirectionAllowed(cell, dir))
             return false;
 
@@ -332,8 +332,8 @@ public sealed class EnemyMovementAi
         (Vector2I near, Vector2I far) = EnemyMovementTuning.GetGateReversalProbes(dir);
         Vector2I direction = dir.ToVector();
 
-        return _level.IsGateBlockingEnemyProbe(arcadePixelPos, direction, near)
-            || _level.IsGateBlockingEnemyProbe(arcadePixelPos, direction, far);
+        return _environment.IsGateBlockingEnemyProbe(arcadePixelPos, direction, near)
+            || _environment.IsGateBlockingEnemyProbe(arcadePixelPos, direction, far);
     }
 
     /// <summary>
@@ -341,7 +341,7 @@ public sealed class EnemyMovementAi
     /// </summary>
     private PlayfieldStepResult EvaluateStep(MonsterEntity monster, MonsterDir dir)
     {
-        return _level.EvaluateArcadePixelStepWithGates(
+        return _environment.EvaluateArcadePixelStepWithGates(
             monster.ArcadePixelPos,
             dir.ToVector(),
             EnemyMovementTuning.GetCollisionProfile(dir));

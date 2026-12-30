@@ -16,10 +16,21 @@
     </PackageReference>
   </ItemGroup>
 
-  <!-- These existing classes have no Godot dependencies. Compile the actual
-       source rather than maintaining a second copy or a test-only version. -->
+  <!-- Test the built game assembly directly; avoid compiling separate copies. -->
   <ItemGroup>
-    <Compile Include="../../scripts/gameplay/enemies/EnemySpeedSystem.cs" Link="Production/EnemySpeedSystem.cs" />
-    <Compile Include="../../scripts/gameplay/enemies/EnemyReleaseBorderTimer.cs" Link="Production/EnemyReleaseBorderTimer.cs" />
+    <ProjectReference Include="../../LadyBug.csproj" />
+    <None Update="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <!-- Godot 4.6.2 may pass its generators transitively to this project
+       (godotengine/godot#87753). Remove only that compiler analyzer from
+       the test project, leaving the game's generators and xUnit analyzers intact.
+       Remove this workaround after upgrading the game SDK to 4.6.3 or later. -->
+  <Target Name="RemoveGodotSourceGeneratorsFromTests" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_GodotGenerator Include="@(Analyzer->WithMetadataValue('Filename', 'Godot.SourceGenerators'))" />
+      <Analyzer Remove="@(_GodotGenerator)" />
+    </ItemGroup>
+    <Message Importance="High" Text="Excluded Godot source generator from test compilation."
+             Condition="'@(_GodotGenerator)' != ''" />
+  </Target>
 </Project>

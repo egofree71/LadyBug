@@ -32,7 +32,7 @@ using LadyBug.Gameplay.Scoring;
 /// </para>
 /// </remarks>
 [Tool]
-public partial class Level : Node2D
+public partial class Level : Node2D, IEnemyMovementEnvironment
 {
     [Export(PropertyHint.Range, "1,999,1")]
     private int _levelNumber = 1;

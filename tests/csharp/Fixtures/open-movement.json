@@ -1,0 +1,10 @@
+{
+  "initial": { "x": 20, "y": 30, "direction": "Right" },
+  "steps": [
+    { "expected": { "x": 21, "y": 30, "direction": "Right" } },
+    { "expected": { "x": 22, "y": 30, "direction": "Right" } },
+    { "expected": { "x": 23, "y": 30, "direction": "Right" } },
+    { "expected": { "x": 24, "y": 30, "direction": "Right" } },
+    { "expected": { "x": 25, "y": 30, "direction": "Right" } }
+  ]
+}

@@ -1,22 +1,32 @@
-# C# unit tests
+# C# unit and regression tests
 
 Run from the LadyBug repository root:
 
 ```powershell
 dotnet test .\tests\csharp\LadyBug.Tests.csproj
+dotnet build .\LadyBug.csproj
 ```
 
-Requirements: .NET 8 SDK and access to NuGet for the first package restore.
-Godot and MAME are not required for this first test project.
+Requirements: .NET 8 SDK, the game project's Godot .NET SDK dependencies and
+access to NuGet for package restore. The tests should not need to launch Godot
+or MAME.
 
-The project links the original, Godot-independent C# source files from
-`scripts/gameplay/enemies/`. It does not contain a copied implementation or
-test-specific branches in production classes. These tests compile those
-classes separately rather than referencing the Godot game assembly.
+The test project now references the actual LadyBug assembly rather than linking
+individual source files. The original speed and timer tests remain in place.
 
-The initial tests check reset behavior, independence of instances, and generic
-timer properties under controlled synthetic inputs. They do not validate
-enemy positions or compare an emulator recording against the game.
+`EnemyMovementAi` accepts an `IEnemyMovementEnvironment` dependency describing
+the three geometry/collision queries it already used. The production `Level`
+implements the interface using its existing methods. No movement rules have
+changed and there are no testing branches in production code.
+
+The movement tests use a controlled, synthetic one-cell environment. The
+`Fixtures/open-movement.json` component fixture checks a short sequence of
+positions after individual movement calls. It is not a level/runtime fixture:
+the full-runtime format in `tests/fixtures/` has a different boundary and is
+still a draft. Expected results are never applied to the enemy during the test.
+
+Other component tests verify that inactive movement and a blocked decision do
+not cause displacement. No emulator data or game map is used.
 
 The game project excludes C# files under `tests/` from its compilation so
 the test project and its generated sources remain separate. A `.gdignore` file
@@ -24,5 +34,6 @@ also keeps the test directory out of Godot's resource scan.
 
 Do not commit `bin/`, `obj/` or `TestResults/`.
 
-The project has not been compiled in the package-preparation environment,
-which lacks the .NET SDK. Run the command above before committing.
+The package-preparation environment lacks the .NET SDK. Verify both commands
+above before committing; the new project-reference configuration has not yet
+been compiled or run there.
