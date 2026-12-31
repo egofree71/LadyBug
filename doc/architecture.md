@@ -435,7 +435,8 @@ VegetableBonusCatalog
 - maps the current level to vegetable frame and fixed score
 
 VegetableBonusRuntime
-- owns central vegetable appearance, pickup detection, score award and enemy movement freeze
+- owns central vegetable appearance, pickup detection and score award
+- starts the pickup pause and the enemy freeze; advanced by the Level tick after the player
 
 VegetableBonusView
 - renders the current vegetable frame from assets/sprites/props/vegetables.png
@@ -578,13 +579,16 @@ EnemyMovementAi
 - performs one arcade-pixel sub-step
 - applies preferred -> current -> fallback decisions at cell centers
 - validates directions through both navigation and local playfield probes
-- applies precise near/far rotating-gate reversal probes on every sub-step
+- applies the precise rotating-gate reversal probe on every sub-step
 
 EnemyMovementTuning
 - centralizes enemy-specific collision and gate-reversal probe offsets
 
 EnemyMovementSimulation
 - owns the enemy tick order and the stateful movement systems, without scene nodes
+
+EnemyFreeze
+- counts the vegetable freeze in life seconds
 
 EnemyPlayfield / PlayfieldCollisionResolver
 - provide semantic playfield validation without exposing gate internals to the AI
@@ -596,10 +600,12 @@ EnemyPlayfield / PlayfieldCollisionResolver
 Fixed-tick ordering:
 
 ```text
-rebuild enemy navigation / BFS
-prepare base preferred directions
-advance chase timers and activation windows
-apply BFS chase overrides
+advance the life clock, chase timers, activation windows and vegetable freeze
+rebuild allowed directions
+prepare base preferred directions (skipped while frozen)
+apply BFS chase overrides from the previous tick's guidance (skipped while frozen)
+rebuild BFS guidance for the next tick
+stop here while frozen
 compute one global enemy sub-step count
 for Enemy0..Enemy3:
     execute all sub-steps for that enemy
@@ -844,7 +850,7 @@ Long-term direction:
 - this should remain a high-level gameplay state, not a literal reproduction of temporary sprite RAM
 - enemy movement and other future timers should also pause while this state is active
 - death, vegetable freeze and stage-clear transitions can use a similar board-level temporary state pattern
-- vegetable pickup currently does not use the popup system; it awards score immediately and starts its own enemy-freeze state
+- vegetable pickup uses the popup timer for its 33-tick pause but displays no popup; it awards score immediately and starts the enemy freeze
 
 ### 13.1 Level completion and stage transition state
 
@@ -1121,7 +1127,6 @@ The largest remaining systems are:
 - arcade-accurate intermission screen with upcoming item / vegetable preview
 - immediate next-level transition when SPECIAL or EXTRA is completed
 - remaining enemy timing, lair-transition and edge-case refinements where new arcade evidence justifies them
-- arcade-exact vegetable timing / freeze cadence if future traces justify it
 - score / lives / word-progress migration to session-level ownership
 - high-score persistence
 - top score / credits / final arcade HUD elements

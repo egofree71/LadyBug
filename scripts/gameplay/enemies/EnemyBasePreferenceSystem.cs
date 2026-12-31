@@ -64,6 +64,14 @@ public sealed class EnemyBasePreferenceSystem
         else
             PreparePseudoRandomDirections(monsters);
 
+        SkipOneTick();
+    }
+
+    /// <summary>
+    /// Advances the mode counter without preparing directions, while enemies are frozen.
+    /// </summary>
+    public void SkipOneTick()
+    {
         _b9 = (_b9 - 1) & 0xFF;
     }
 

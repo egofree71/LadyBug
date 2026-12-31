@@ -32,9 +32,9 @@ public sealed class MameReplayTests
     }
 
     [Fact]
-    public void GameplayPausesLastAsLongAsThePickupPopup()
+    public void GameplayPausesLastAsLongAsInTheArcade()
     {
-        int pauseCount = 0;
+        int pickups = 0, vegetables = 0;
 
         foreach (MameRecording recording in MameRecording.All)
         {
@@ -44,15 +44,61 @@ public sealed class MameReplayTests
                 .GroupBy(item => item.sample.Index - item.rank, item => item.sample)
                 .Select(pause => pause.ToArray()).ToArray();
 
-            pauseCount += pauses.Length;
             foreach (MameSample[] pause in pauses)
             {
-                Assert.Equal(CollectiblePickupPopupState.DurationTicks, pause.Length);
+                bool vegetable = pause[0].FreezeSeconds > recording.Samples[pause[0].Index - 1].FreezeSeconds;
+                var state = new CollectiblePickupPopupState();
+                if (vegetable)
+                    state.StartVegetablePause();
+                else
+                    state.Start(Vector2I.Zero, baseScore: 0, multiplier: 1, scoreDelta: 0);
+
+                int ticks = 1;
+                while (!state.AdvanceOneTick())
+                    ticks++;
+
+                Assert.Equal(ticks, pause.Length);
                 Assert.All(pause, sample => Assert.Equal(pause[0].Enemies, sample.Enemies));
+                pickups += vegetable ? 0 : 1;
+                vegetables += vegetable ? 1 : 0;
             }
         }
 
-        Assert.Equal(7, pauseCount);
+        Assert.Equal((9, 2), (pickups, vegetables));
+    }
+
+    /// <summary>
+    /// Replays the vegetable freeze from its pickup, with the recorded life clock.
+    /// </summary>
+    [Fact]
+    public void VegetableFreeze()
+    {
+        int frozenTicks = 0;
+
+        foreach (MameRecording recording in MameRecording.All)
+        {
+            var freeze = new EnemyFreeze();
+
+            foreach ((MameSample previous, MameSample current) in recording.Samples.Zip(recording.Samples.Skip(1)))
+            {
+                if (previous.FreezeSeconds == 0 && current.FreezeSeconds > 0)
+                    freeze.Start();
+                if (current.IsGameplayTick)
+                    freeze.AdvanceOneTick(current.LifeSeconds != previous.LifeSeconds);
+
+                Assert.Equal(current.FreezeSeconds, freeze.SecondsRemaining);
+                if (!freeze.IsActive)
+                    continue;
+
+                // Everything owned by the enemy update stands still.
+                Assert.Equal(previous.Enemies, current.Enemies);
+                Assert.Equal(previous.Preferred, current.Preferred);
+                Assert.Equal(previous.SpeedAccumulator, current.SpeedAccumulator);
+                frozenTicks += current.IsGameplayTick ? 1 : 0;
+            }
+        }
+
+        Assert.Equal(480, frozenTicks);
     }
 
     [Fact]
@@ -65,7 +111,7 @@ public sealed class MameReplayTests
             {
                 TestBoard board = previous.CreateBoard();
                 var movement = new EnemyMovementAi(board.Playfield);
-                int subSteps = CreateSpeedAt(previous.SpeedAccumulator)
+                int subSteps = current.FreezeSeconds > 0 ? 0 : CreateSpeedAt(previous.SpeedAccumulator)
                     .ComputeStepsForThisTick(recording.Level, current.LifeSeconds);
 
                 for (int slot = 0; slot < current.Enemies.Length; slot++)
@@ -147,6 +193,7 @@ public sealed class MameReplayTests
                 // The arcade marks the player's cell with a value that is no direction.
                 Vector2I origin = Assert.Single(Cells(), cell => !IsSingleDirection(Guidance(cell)));
                 EnemyNavigationGrid navigation = previous.CreateBoard().Navigation;
+                Assert.Equal(origin, EnemyPlayfield.GetChaseTargetCell(previous.PlayerPosition));
                 navigation.BuildBfsGuidanceFromPlayer(origin);
                 Dictionary<Vector2I, int> distances = DistancesFrom(origin, navigation);
 
@@ -225,8 +272,8 @@ public sealed class MameReplayTests
 
     /// <summary>
     /// Initializes each deterministic window once, then runs without resynchronizing.
-    /// Player, gates, chase timers, lair exits and deaths are inputs; positions and
-    /// preferences are computed by the engine.
+    /// Player, gates, life clock, chase timers, vegetable pickups, lair exits and deaths
+    /// are inputs; positions and preferences are computed by the engine.
     /// </summary>
     [Fact]
     public void FreeRunningDeterministicWindows()
@@ -243,7 +290,7 @@ public sealed class MameReplayTests
                     divergences.Add($"{recording.Name} from sample {window[0].Index}: {divergence}");
             }
 
-        Assert.Equal(34, windows);
+        Assert.Equal(57, windows);
         DivergenceBaseline.Verify("free-running windows", divergences);
     }
 
@@ -254,9 +301,22 @@ public sealed class MameReplayTests
         AdvancePreferencesTo((window[0].PreferenceCounter - 1) & 0xFF, composition.BasePreferences);
         AdvanceAccumulatorTo(window[0].SpeedAccumulator, composition.Speed);
 
+        if (window[0].Index > 0)
+        {
+            MameSample before = recording.Samples[window[0].Index - 1];
+            composition.BuildGuidance(before.CreateBoard(), before.PlayerPosition);
+        }
+
+        if (window[0].FreezeSeconds > 0)
+            composition.Freeze.Start();
+        while (composition.Freeze.SecondsRemaining > window[0].FreezeSeconds)
+            composition.Freeze.AdvanceOneTick(lifeSecondChanged: true);
+
         for (int i = 1; i < window.Length; i++)
         {
             MameSample previous = window[i - 1], current = window[i];
+            if (previous.FreezeSeconds == 0 && current.FreezeSeconds > 0)
+                composition.Freeze.Start();
             if (!current.IsGameplayTick)
                 continue;
 
@@ -273,10 +333,11 @@ public sealed class MameReplayTests
 
             composition.AdvanceOneTick(previous.CreateBoard(), enemies,
                 previous.PlayerPosition, previous.PlayerDirection,
-                updateChaseTimers: () =>
+                advanceLifeClock: () =>
                 {
                     foreach (MonsterEntity enemy in enemies)
                         enemy.ChaseTimer = current.ChaseTimers[enemy.Id];
+                    return current.LifeSeconds != previous.LifeSeconds;
                 },
                 lifeSeconds: () => current.LifeSeconds);
 
@@ -292,8 +353,10 @@ public sealed class MameReplayTests
         return null;
     }
 
-    // The arcade leaves the enemy work area untouched while no enemy is in the maze.
+    // The arcade leaves the enemy work area untouched while no enemy is in the maze
+    // and during the vegetable freeze.
     private static bool UpdatesEnemies((MameSample Previous, MameSample Current) tick) =>
+        tick.Current.FreezeSeconds == 0 &&
         tick.Previous.Enemies.Any(enemy => enemy.Active) && tick.Current.Enemies.Any(enemy => enemy.Active);
 
     private static IEnumerable<MameSample[]> DeterministicWindows(MameRecording recording)

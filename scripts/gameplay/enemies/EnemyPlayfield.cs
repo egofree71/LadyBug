@@ -18,6 +18,9 @@ public sealed class EnemyPlayfield
     // Original background tile size in arcade pixels.
     private const int TileSizeArcade = 8;
 
+    // Mirrored screen row, in 16-pixel units, of the first logical maze row.
+    private const int TopMazeScreenRow = 13;
+
     // Top-left pixel of the gate center tile relative to the gate pivot, in enemy
     // coordinates. Tile rows start three pixels above the pivot.
     private static readonly Vector2I GateCenterTileOrigin = new(0, -3);
@@ -48,6 +51,20 @@ public sealed class EnemyPlayfield
     public Vector2I ArcadePixelToLogicalCell(Vector2I arcadePixelPos)
     {
         return _coordinateSystem.ArcadePixelToLogicalCell(arcadePixelPos);
+    }
+
+    /// <summary>
+    /// Gets the cell that chasing enemies aim at for one player position.
+    /// </summary>
+    /// <remarks>
+    /// The arcade divides the mirrored screen Y by 16, so Lady Bug enters the next row one
+    /// pixel earlier than with <see cref="ArcadePixelToLogicalCell"/> when moving down,
+    /// and one pixel later when moving up.
+    /// </remarks>
+    public static Vector2I GetChaseTargetCell(Vector2I playerArcadePixelPos)
+    {
+        int screenRow = LevelCoordinateSystem.MirrorOriginalScreenY(playerArcadePixelPos.Y) >> 4;
+        return new Vector2I(playerArcadePixelPos.X >> 4, TopMazeScreenRow - screenRow);
     }
 
     /// <summary>

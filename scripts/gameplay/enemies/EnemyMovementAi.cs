@@ -165,8 +165,8 @@ public sealed class EnemyMovementAi
 
         // Arcade gate reversal (routines 0x4189 -> 0x4347): on EVERY sub-step,
         // including the one right after a center decision, the enemy reverses
-        // when the diagonal arm of a gate being turned covers a probed pixel
-        // ahead. The reversed direction is not re-validated, like
+        // when the diagonal arm of a gate being turned covers the probed
+        // pixel ahead. The reversed direction is not re-validated, like
         // the arcade: it points back into the corridor the enemy came from.
         if (TryGetGateReversal(monster.ArcadePixelPos, chosenDir))
         {
@@ -321,23 +321,19 @@ public sealed class EnemyMovementAi
     }
 
     /// <summary>
-    /// Returns whether the arcade gate-reversal probes detect a gate being turned.
+    /// Returns whether the arcade gate-reversal probe detects a gate being turned.
     /// </summary>
     /// <remarks>
-    /// Reproduces routine 0x4189: one or two probed pixels per direction,
-    /// reversal when one of them is covered by the transient diagonal arm. A gate at
+    /// Reproduces routine 0x4189: one probed pixel per direction, reversal
+    /// when it is covered by the transient diagonal arm. A gate at
     /// rest never reverses an enemy: an enemy that is already too close when the
     /// gate turns passes through it, like in the arcade.
     /// </remarks>
     private bool TryGetGateReversal(Vector2I arcadePixelPos, MonsterDir dir)
     {
-        foreach (Vector2I probe in EnemyMovementTuning.GetGateReversalProbes(dir))
-        {
-            if (_playfield.IsTurningGateArmAt(arcadePixelPos + probe))
-                return true;
-        }
-
-        return false;
+        return dir != MonsterDir.None
+            && _playfield.IsTurningGateArmAt(
+                arcadePixelPos + EnemyMovementTuning.GetGateReversalProbe(dir));
     }
 
     /// <summary>

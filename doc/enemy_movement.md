@@ -28,7 +28,7 @@ Godot implementation:
 - enemy speed uses the `0x0EA6` base-index table, the `0x0ED8` / `0x0EE8` speed
   tables and one global fractional accumulator;
 - each enemy can execute multiple one-pixel sub-steps in one fixed tick;
-- precise near/far rotating-gate reversal probes from `0x4189` are implemented;
+- precise rotating-gate reversal probes from `0x4189` are implemented;
 - the existing skull -> lair -> normal release cycle remains intentionally
   preserved so all four slots and the vegetable condition continue to work.
 
@@ -106,8 +106,8 @@ Enemy movement is a hybrid system:
 5. Before fallback, the enemy tries to keep its current direction if that direction is still valid.
 6. Only if the current direction is also rejected does fallback search another direction in the fixed arcade order `01, 02, 04, 08`.
 7. Outside decision centers, and at the center of straight corridor cells, the enemy continues straight.
-8. Precise near/far probes force an immediate reversal when they meet the diagonal arm of a gate being turned; a gate at rest is not used as the trigger.
-9. Normal local movement probes use simulator-derived directional offsets: left = X-1,Y; up = X,Y-7; right = X+8,Y; down = X,Y+2. Forced reversal uses a separate two-probe table.
+8. One precise probe per direction forces an immediate reversal when it meets the diagonal arm of a gate being turned; a gate at rest is not used as the trigger.
+9. Normal local movement probes use simulator-derived directional offsets: left = X-1,Y; up = X,Y-7; right = X+8,Y; down = X,Y+2. Forced reversal uses a separate table.
 10. Movement is built from one-pixel sub-steps, with a ROM-table speed system that can execute more than one sub-step in a fixed tick.
 
 Implementation consequence:
@@ -275,8 +275,8 @@ EnemyNavigationGrid
 
 EnemyMovementAi
     Performs one one-pixel sub-step. At centers it applies preferred -> current ->
-    fallback. On every sub-step it applies the precise near/far rotating-gate
-    reversal probes through EnemyPlayfield.IsTurningGateArmAt(...).
+    fallback. On every sub-step it applies the precise rotating-gate reversal
+    probe through EnemyPlayfield.IsTurningGateArmAt(...).
 
 EnemyMovementTuning
     Centralizes normal local movement probes and the separate gate-reversal
@@ -295,8 +295,9 @@ EnemySpeedSystem
     Selects a speed from the level/time ROM tables and converts it into a shared
     one- or two-sub-step count through one global 8-bit fractional accumulator.
 
-VegetableBonusRuntime / Level
-    Freeze enemy movement while preserving collision-active flags, so frozen
+EnemyFreeze
+    Counts the vegetable freeze in life seconds. EnemyMovementSimulation suspends
+    enemy updates meanwhile; collision-active flags do not change, so frozen
     enemies remain fatal.
 ```
 
@@ -374,7 +375,7 @@ enemy crosses their center without choosing a direction. Gates are ignored by th
 rule, so a cell next to a gate remains a decision cell.
 
 At any other pixel position, the enemy normally continues in its current direction,
-except when the precise near/far rotating-gate probes trigger an immediate forced
+except when the precise rotating-gate probe triggers an immediate forced
 reversal. Broad gate/boundary rejection is not used as the reversal trigger.
 
 Implementation helper:
@@ -999,20 +1000,23 @@ Confirmed in arcade traces and implemented through precise semantic gate probes.
 
 Outside decision centers, the normal behavior is still to preserve the current
 direction. However, routine `0x4189 -> 0x4347` can force an immediate reversal
-when the diagonal arm of a gate being turned covers one of two direction-specific
-pixels ahead. The diagonal exists during one enemy update only.
+when the diagonal arm of a gate being turned covers one direction-specific
+pixel ahead. The diagonal exists during one enemy update only.
 
 Implemented probe offsets:
 
 ```text
-raw 01, left  -> X-1 (the documented X-3 is refuted by a recording)
-raw 02, down  -> raw Y-1 and Y-7 = gameplay Y+1 and Y+7
-raw 04, right -> X+2 and X+8
-raw 08, up    -> raw Y+2 and Y+4 = gameplay Y-2 and Y-4
+raw 01, left  -> X-1
+raw 02, down  -> raw Y-7 = gameplay Y+7
+raw 04, right -> X+8
+raw 08, up    -> raw Y+4 = gameplay Y-4
 ```
 
+The second pixels documented earlier (X-3, raw Y-1, X+2, raw Y+2) are not used: the
+recordings refute the first two and do not need the others.
+
 On every one-pixel sub-step, including immediately after a decision-center choice,
-Godot asks `EnemyPlayfield.IsTurningGateArmAt(...)` whether either probe is covered by
+Godot asks `EnemyPlayfield.IsTurningGateArmAt(...)` whether the probe is covered by
 the diagonal arm of a turning gate. If so, the direction is reversed
 without re-validating the opposite direction, then the enemy advances one pixel
 back into the corridor it came from.
@@ -1236,6 +1240,10 @@ Main loop behavior:
 - `61E1` is tested before `Enemy_UpdateAll`.
 - If `61E1 != 0`, enemy movement update is skipped.
 - Collision checks still run.
+- `61E1` decrements when the life second changes: the freeze lasts 241 to 300 ticks.
+- The life clock, running chase timers, `61B9` and the guidance map keep advancing;
+  preferences and the speed accumulator do not.
+- The whole game first pauses for 33 ticks.
 
 Runtime validated fatal collision during freeze:
 
@@ -1397,12 +1405,26 @@ Implementation-ready algorithm
 ```csharp
 void UpdateEnemySystem()
 {
-    navigationGrid.Rebuild(staticMaze, gateSystem);
-    navigationGrid.BuildBfsGuidance(playerCell);
+    chaseSystem.AdvanceOneTick(monsters, freeze.IsActive);
+    freeze.AdvanceOneTick(chaseSystem.LifeSecondChanged);
 
-    basePreferenceSystem.PrepareBasePreferredDirections(monsters, playerDirection);
-    chaseSystem.AdvanceOneTick(monsters);
-    chaseSystem.ApplyBfsOverride(monsters, navigationGrid, ToLogicalCell);
+    navigationGrid.RebuildAllowedDirections(staticMaze, gateSystem);
+
+    if (freeze.IsActive)
+    {
+        basePreferenceSystem.SkipOneTick();
+    }
+    else
+    {
+        basePreferenceSystem.PrepareBasePreferredDirections(monsters, playerDirection);
+        chaseSystem.ApplyBfsOverride(monsters, navigationGrid, ToLogicalCell);
+    }
+
+    // Read on the next tick.
+    navigationGrid.BuildBfsGuidance(chaseTargetCell);
+
+    if (freeze.IsActive)
+        return;
 
     int subSteps = speedSystem.ComputeStepsForThisTick(
         levelNumber,
@@ -1428,9 +1450,10 @@ void UpdateEnemySystem()
 Important ordering:
 
 ```text
-base preferences
--> chase countdown / activation
--> BFS override
+life clock, chase countdown / activation, freeze countdown
+-> base preferences
+-> BFS override, from the guidance built on the previous tick
+-> BFS guidance rebuild
 -> one global speed calculation
 -> Enemy0 all sub-steps
 -> Enemy1 all sub-steps
@@ -1448,7 +1471,7 @@ void UpdateMonsterOnePixel(MonsterEntity monster)
     if (IsMonsterDecisionCenter(monster.X, monster.Y))
         chosen = ChoosePreferredCurrentOrFallback(monster);
 
-    if (IsBlockingGateAtNearOrFarProbe(monster.Position, chosen))
+    if (IsTurningGateArmAtProbe(monster.Position, chosen))
         chosen = chosen.Opposite();
 
     monster.Direction = chosen;
@@ -1482,9 +1505,9 @@ Forced gate reversal uses separate offsets, given here in gameplay coordinates:
 
 ```text
 left  X-1
-up    Y-2 / Y-4
-right X+2 / X+8
-down  Y+1 / Y+7
+up    Y-4
+right X+8
+down  Y+7
 ```
 
 The current Godot implementation maps these probes to semantic rotating-gate
@@ -1553,7 +1576,7 @@ Implemented:
 - BFS chase override
 - ROM-table chase activation windows and durations
 - chase arming for waiting lair enemies
-- precise near/far gate forced-reversal probes
+- precise gate forced-reversal probes
 - player/enemy collision, vegetable freeze and skull deaths
 - attempt reset while preserving collectibles and gate orientations
 ```
@@ -1603,7 +1626,7 @@ Confirmed / implemented enough:
 - BFS guidance in the low nibble of 6200..62AF
 - preferred -> current -> fallback validation order
 - fallback order 01,02,04,08
-- normal enemy collision probes and separate near/far gate reversal probes
+- normal enemy collision probes and separate gate reversal probes
 - skull tile 63 kills enemies and the remake returns them to the lair/release cycle
 - frozen enemies remain fatal
 - player/enemy collision window is <9 pixels on both axes
@@ -1646,7 +1669,7 @@ preferred -> current -> fallback remains the center decision order
 fallback scans 01,02,04,08 and validates every candidate
 a center 180-degree turn can be fallback rather than forced reversal
 outside centers, no broad boundary result causes reversal
-precise near/far gate probes reverse only on the diagonal arm of a turning gate
+precise gate probes reverse only on the diagonal arm of a turning gate
 no gate causes stable straight movement without ping-pong reversals
 skull collision is checked after every sub-step
 ```
@@ -1719,7 +1742,7 @@ BFS guidance toward Lady Bug
 ROM-table chase activation and duration
 round-robin activation, including waiting lair slots
 local door/tile rejection
-precise near/far rotating-gate forced reversal without broad boundary reversal
+precise rotating-gate forced reversal without broad boundary reversal
 stateful lair/release behavior
 frozen but still fatal enemies
 ```

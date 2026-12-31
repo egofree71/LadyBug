@@ -7,33 +7,19 @@ using LadyBug.Gameplay.Enemies;
 /// <summary>
 /// Runtime-only vegetable bonus coordinator.
 ///
-/// This direct-copy version is installed through Level.VegetableBonus.cs and does
-/// not require editing Level.cs. It keeps enemy collision active while temporarily
-/// disabling enemy movement during the vegetable freeze.
+/// Installed through Level.VegetableBonus.cs and advanced by the Level tick. The freeze
+/// itself belongs to the enemy simulation.
 /// </summary>
 public sealed partial class VegetableBonusRuntime : Node2D
 {
     // Logical maze cell occupied by the central lair / vegetable pickup.
     private static readonly Vector2I LairLogicalCell = new(5, 5);
 
-    // Stores each enemy's original MovementActive flag while the freeze is active.
-    // CollisionActive is never changed, so frozen enemies remain fatal.
-    private readonly Dictionary<int, bool> _movementActiveBeforeFreezeBySlot = new();
-
     // Owning Level. Used through small support methods exposed by Level.VegetableBonus.cs.
     private Level? _level;
 
     // Runtime visual node that shows/hides the current vegetable sprite.
     private VegetableBonusView? _view;
-
-    // Fixed-tick accumulator, kept separate from Level's private accumulator.
-    private double _simulationAccumulator;
-
-    // Remaining freeze duration in fixed simulation ticks.
-    private int _freezeTicksRemaining;
-
-    // True once enemy movement has been disabled for the current freeze.
-    private bool _freezeMovementApplied;
 
     // Tracks the transition from "not all enemies are out" to "all enemies are out".
     private bool _wasAllEnemiesInMaze;
@@ -46,17 +32,11 @@ public sealed partial class VegetableBonusRuntime : Node2D
     private bool _isVisible;
 
     /// <summary>
-    /// Fixed-tick freeze duration used for the first playable implementation.
-    /// </summary>
-    private const int FreezeDurationTicks = 300;
-
-    /// <summary>
     /// Initializes the runtime after the owning Level has entered the scene tree.
     /// </summary>
     public void Initialize(Level level)
     {
         _level = level ?? throw new ArgumentNullException(nameof(level));
-        ProcessPriority = -10_000;
 
         _view = new VegetableBonusView
         {
@@ -68,59 +48,29 @@ public sealed partial class VegetableBonusRuntime : Node2D
     }
 
     /// <summary>
-    /// Runs before the Level default process by using a low ProcessPriority.
+    /// Clears the vegetable while the board is being replaced.
     /// </summary>
     public override void _Process(double delta)
     {
-        if (_level == null || Engine.IsEditorHint())
-            return;
-
-        if (_level.VegetableSupport_ShouldResetBonusRuntime())
-        {
+        if (_level?.VegetableSupport_ShouldResetBonusRuntime() == true)
             ResetRuntimeState();
-            return;
-        }
-
-        if (_level.VegetableSupport_ShouldPauseBonusRuntime())
-        {
-            _simulationAccumulator = 0.0;
-            return;
-        }
-
-        _simulationAccumulator += delta;
-
-        while (_simulationAccumulator >= LadyBug.Actors.PlayerMovementTuning.TickDuration)
-        {
-            _simulationAccumulator -= LadyBug.Actors.PlayerMovementTuning.TickDuration;
-            AdvanceOneSimulationTick();
-        }
     }
 
     /// <summary>
-    /// Advances the vegetable spawn, pickup, and freeze state by one fixed tick.
+    /// Advances the vegetable by one gameplay tick, after the player has moved.
     /// </summary>
-    private void AdvanceOneSimulationTick()
+    /// <remarks>
+    /// Called by the Level tick, so that no player position is skipped when one displayed
+    /// frame runs several ticks.
+    /// </remarks>
+    public void AdvanceOneSimulationTick()
     {
         if (_level == null)
             return;
 
-        bool allEnemiesInMaze = AreAllEnemiesInMaze();
-        UpdateSpawnState(allEnemiesInMaze, _level.VegetableSupport_LevelNumber);
+        UpdateSpawnState(AreAllEnemiesInMaze(), _level.VegetableSupport_LevelNumber);
 
-        if (_freezeTicksRemaining > 0)
-        {
-            ApplyFrozenMovementState();
-            _freezeTicksRemaining--;
-        }
-        else
-        {
-            RestoreFrozenMovementState();
-        }
-
-        if (_level.VegetableSupport_IsPickupPopupActive)
-            return;
-
-        if (_isVisible && _level.VegetableSupport_PlayerLogicalCell == LairLogicalCell)
+        if (_isVisible && _level.VegetableSupport_IsPlayerAtCellCenter(LairLogicalCell))
             ConsumeVegetable();
     }
 
@@ -163,8 +113,8 @@ public sealed partial class VegetableBonusRuntime : Node2D
         int score = VegetableBonusCatalog.GetScore(_level.VegetableSupport_LevelNumber);
         _level.VegetableSupport_AddScore(score);
 
-        _freezeTicksRemaining = FreezeDurationTicks;
-        ApplyFrozenMovementState();
+        _level.VegetableSupport_StartPickupPause();
+        _level.VegetableSupport_EnemyRuntime?.StartVegetableFreeze();
     }
 
     /// <summary>
@@ -186,60 +136,6 @@ public sealed partial class VegetableBonusRuntime : Node2D
         }
 
         return true;
-    }
-
-    /// <summary>
-    /// Temporarily disables enemy movement while leaving collision active.
-    /// </summary>
-    private void ApplyFrozenMovementState()
-    {
-        IReadOnlyList<MonsterEntity>? monsters = GetMonsters();
-
-        if (monsters == null)
-            return;
-
-        if (!_freezeMovementApplied)
-        {
-            _movementActiveBeforeFreezeBySlot.Clear();
-
-            foreach (MonsterEntity monster in monsters)
-                _movementActiveBeforeFreezeBySlot[monster.Id] = monster.MovementActive;
-
-            _freezeMovementApplied = true;
-        }
-
-        foreach (MonsterEntity monster in monsters)
-        {
-            if (monster.RuntimeState == MonsterRuntimeState.InMaze && monster.CollisionActive)
-                monster.MovementActive = false;
-        }
-    }
-
-    /// <summary>
-    /// Restores enemy movement after the freeze, without resurrecting enemies that
-    /// are no longer in the maze.
-    /// </summary>
-    private void RestoreFrozenMovementState()
-    {
-        if (!_freezeMovementApplied)
-            return;
-
-        IReadOnlyList<MonsterEntity>? monsters = GetMonsters();
-
-        if (monsters != null)
-        {
-            foreach (MonsterEntity monster in monsters)
-            {
-                if (monster.RuntimeState != MonsterRuntimeState.InMaze || !monster.CollisionActive)
-                    continue;
-
-                if (_movementActiveBeforeFreezeBySlot.TryGetValue(monster.Id, out bool wasMovementActive))
-                    monster.MovementActive = wasMovementActive;
-            }
-        }
-
-        _movementActiveBeforeFreezeBySlot.Clear();
-        _freezeMovementApplied = false;
     }
 
     /// <summary>
@@ -272,15 +168,12 @@ public sealed partial class VegetableBonusRuntime : Node2D
     }
 
     /// <summary>
-    /// Clears vegetable and freeze state during board teardown / replacement states.
-    /// The visible end-level freeze uses a pause instead, so the board keeps
+    /// Clears vegetable state during board teardown / replacement states.
+    /// The end-level freeze only stops the Level tick, so the board keeps
     /// the exact visual state it had when the last progression collectible was consumed.
     /// </summary>
     private void ResetRuntimeState()
     {
-        RestoreFrozenMovementState();
-        _freezeTicksRemaining = 0;
-        _simulationAccumulator = 0.0;
         _wasAllEnemiesInMaze = false;
         _consumedDuringCurrentAllEnemiesOutCycle = false;
         HideVegetable();

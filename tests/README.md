@@ -69,7 +69,7 @@ the declared level. It also checks the enemy sprite against the level.
 ## How samples are interpreted
 
 - One video frame is one gameplay tick when the byte counter `61B9` decrements.
-  It stops for the 30 frames of a pickup popup.
+  It stops for the 30 frames of a pickup popup, or 33 after a vegetable.
 - Enemies move before the player: a tick reads the player and the gates from the
   previous sample.
 - Raw vertical coordinates are mirrored; `ArcadeFrame` converts them.

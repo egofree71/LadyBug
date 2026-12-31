@@ -21,6 +21,7 @@ internal sealed record MameSample
 
     public required int PreferenceCounter { get; init; } // 61B9
     public required int SpeedAccumulator { get; init; }  // 61B5
+    public required int FreezeSeconds { get; init; }     // 61E1, vegetable bonus
     public required int LifeSeconds { get; init; }       // 61B8
     public required int LifeTicks { get; init; }         // 61B8 and divider 61B6
     public required Vector2I PlayerPosition { get; init; }
@@ -68,7 +69,11 @@ internal sealed class MameRecording
         Load("20261231_182227_001", level: 1, lastSample: 426),
         Load("20261231_184306_001", level: 1, coversLifeStart: true),
         Load("20261231_182947_001", level: 2, lastSample: 960),
-        Load("20261231_183021_003", level: 2, lastSample: 1215)
+        Load("20261231_183021_003", level: 2, lastSample: 1215),
+        Load("20261231_192134_001_legume", level: 2),
+        Load("20261231_192349_003_level_3", level: 3, lastSample: 2332),
+        Load("20261231_192643_005_level_4", level: 4, lastSample: 990),
+        Load("20261231_193412_001_level_5", level: 5)
     };
 
     private MameRecording(string name, int level, IReadOnlyList<MameSample> samples, bool coversLifeStart)
@@ -120,8 +125,10 @@ internal sealed class MameRecording
                     JsonElement initial = record.GetProperty("initial");
                     foreach (JsonElement enemy in initial.GetProperty("enemies").EnumerateArray())
                     {
+                        // An empty slot can keep the sprite of the previous level.
                         int sprite = Hex(enemy, "sprite"), slot = enemy.GetProperty("slot").GetInt32();
-                        Require(sprite == 0 || sprite == EnemyLevelCatalog.GetEnemySpriteInfo(level, slot).SpriteCode,
+                        bool used = (Hex(enemy, "raw") & 0x03) != 0;
+                        Require(!used || sprite == EnemyLevelCatalog.GetEnemySpriteInfo(level, slot).SpriteCode,
                             name, $"enemy sprite {sprite:X2} does not match level {level}");
                     }
 
@@ -178,6 +185,7 @@ internal sealed class MameRecording
             IsGameplayTick = elapsed == 1,
             PreferenceCounter = counter,
             SpeedAccumulator = Hex(timers, "61B5"),
+            FreezeSeconds = Hex(timers, "freeze61E1"),
             LifeSeconds = Hex(timers, "61B8"),
             LifeTicks = Hex(timers, "61B8") * 60 + 60 - Hex(timers, "61B6"),
             PlayerPosition = ArcadeFrame.PlayerPosition(Hex(player, "x"), Hex(player, "y")),

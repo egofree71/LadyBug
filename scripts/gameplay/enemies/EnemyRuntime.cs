@@ -127,6 +127,14 @@ public sealed class EnemyRuntime
     }
 
     /// <summary>
+    /// Freezes the enemies after a vegetable pickup. They remain fatal.
+    /// </summary>
+    public void StartVegetableFreeze()
+    {
+        _movementSimulation.Freeze.Start();
+    }
+
+    /// <summary>
     /// Resets enemy slots after the player has lost a life.
     /// </summary>
     /// <remarks>

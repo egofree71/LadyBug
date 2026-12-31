@@ -9,6 +9,11 @@ public sealed class CollectiblePickupPopupState
 {
     public const int DurationTicks = 0x1E;
 
+    /// <summary>
+    /// Pause after a vegetable pickup, measured twice in MAME recordings.
+    /// </summary>
+    public const int VegetableDurationTicks = 33;
+
     public bool IsActive { get; private set; }
     public Vector2I Cell { get; private set; }
     public int BaseScore { get; private set; }
@@ -23,6 +28,16 @@ public sealed class CollectiblePickupPopupState
         Multiplier = multiplier;
         ScoreDelta = scoreDelta;
         TicksRemaining = DurationTicks;
+        IsActive = true;
+    }
+
+    /// <summary>
+    /// Starts the gameplay pause of a vegetable pickup, which displays no popup.
+    /// </summary>
+    public void StartVegetablePause()
+    {
+        Clear();
+        TicksRemaining = VegetableDurationTicks;
         IsActive = true;
     }
 

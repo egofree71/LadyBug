@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using Godot;
 using LadyBug.Gameplay;
 
@@ -122,31 +120,25 @@ public static class EnemyMovementTuning
         };
     }
 
-    // Arcade gate-reversal probes (routine 0x4189). The arcade reverses the enemy when
-    // the diagonal arm of a turning gate covers one of these pixels. Documented raw
-    // offsets, on the mirrored arcade vertical axis:
-    //   01 (left)  -> X - 1 and X - 3
-    //   02 (down)  -> Y - 1 and Y - 7
-    //   04 (right) -> X + 2 and X + 8
-    //   08 (up)    -> Y + 2 and Y + 4
-    // X - 3 is left out: a level-2 recording shows that it does not trigger a reversal.
-    private static readonly Vector2I[] GateReversalProbesLeft = { new(-1, 0) };
-    private static readonly Vector2I[] GateReversalProbesUp = { new(0, -2), new(0, -4) };
-    private static readonly Vector2I[] GateReversalProbesRight = { new(2, 0), new(8, 0) };
-    private static readonly Vector2I[] GateReversalProbesDown = { new(0, 1), new(0, 7) };
-
     /// <summary>
-    /// Gets the arcade gate-reversal probe offsets for one direction.
+    /// Gets the arcade gate-reversal probe offset for one direction.
     /// </summary>
-    public static IReadOnlyList<Vector2I> GetGateReversalProbes(MonsterDir dir)
+    /// <remarks>
+    /// Routine 0x4189: the enemy reverses when the diagonal arm of a turning gate covers
+    /// this pixel. Raw arcade offsets, on its mirrored vertical axis: 01 (left) X-1,
+    /// 02 (down) Y-7, 04 (right) X+8, 08 (up) Y+4. Reversals were recorded in MAME for the
+    /// four directions; the second offsets documented earlier are not needed, and those
+    /// of left and down are refuted.
+    /// </remarks>
+    public static Vector2I GetGateReversalProbe(MonsterDir dir)
     {
         return dir switch
         {
-            MonsterDir.Left => GateReversalProbesLeft,
-            MonsterDir.Up => GateReversalProbesUp,
-            MonsterDir.Right => GateReversalProbesRight,
-            MonsterDir.Down => GateReversalProbesDown,
-            _ => Array.Empty<Vector2I>()
+            MonsterDir.Left => new Vector2I(-1, 0),
+            MonsterDir.Up => new Vector2I(0, -4),
+            MonsterDir.Right => new Vector2I(8, 0),
+            MonsterDir.Down => new Vector2I(0, 7),
+            _ => Vector2I.Zero
         };
     }
 

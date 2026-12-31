@@ -3,8 +3,11 @@ using LadyBug.Gameplay.Enemies;
 
 public partial class Level
 {
+    // Advanced by the Level tick, after the player.
+    private VegetableBonusRuntime? _vegetableBonusRuntime;
+
     /// <summary>
-    /// Adds the runtime-only vegetable bonus system without modifying Level.cs.
+    /// Adds the runtime-only vegetable bonus system.
     /// </summary>
     public override void _EnterTree()
     {
@@ -22,12 +25,12 @@ public partial class Level
 
         VegetableBonusRuntime runtime = new()
         {
-            Name = "VegetableBonusRuntime",
-            ProcessPriority = -10_000
+            Name = "VegetableBonusRuntime"
         };
 
         runtime.Initialize(this);
         AddChild(runtime);
+        _vegetableBonusRuntime = runtime;
 
         // Render the vegetable above the enemy/maze layers but below the player.
         Node2D? playerNode = GetNodeOrNull<Node2D>("Player");
@@ -41,14 +44,17 @@ public partial class Level
     // Current enemy runtime, queried by the vegetable system to inspect enemy slots.
     internal EnemyRuntime? VegetableSupport_EnemyRuntime => _enemyRuntime;
 
-    // Pickup popups freeze normal gameplay, so vegetable pickup should pause too.
-    internal bool VegetableSupport_IsPickupPopupActive => _pickupPopupState.IsActive;
+    // The arcade collects the vegetable when the player reaches the exact cell center.
+    internal bool VegetableSupport_IsPlayerAtCellCenter(Vector2I cell) =>
+        _player != null && _player.ArcadePixelPos == _coordinateSystem.LogicalCellToArcadePixel(cell);
 
-    // Current player logical cell used to detect pickup at the center lair.
-    internal Vector2I VegetableSupport_PlayerLogicalCell =>
-        _player == null
-            ? new Vector2I(int.MinValue, int.MinValue)
-            : _coordinateSystem.ArcadePixelToLogicalCell(_player.ArcadePixelPos);
+    /// <summary>
+    /// Pauses the whole game after the pickup, like the arcade.
+    /// </summary>
+    internal void VegetableSupport_StartPickupPause()
+    {
+        _pickupPopupState.StartVegetablePause();
+    }
 
     /// <summary>
     /// Gets the scene-space position for the vegetable, aligned with the lair enemy visual anchor.
@@ -69,16 +75,6 @@ public partial class Level
     internal bool VegetableSupport_ShouldResetBonusRuntime()
     {
         return _isGameOver || _isLevelTransitionScreenActive || _isPlayerDeathSequenceActive;
-    }
-
-    /// <summary>
-    /// Returns true when the vegetable runtime should pause without changing
-    /// its visible state. During the end-level freeze, a visible vegetable
-    /// should remain visible until the PART screen replaces the board.
-    /// </summary>
-    internal bool VegetableSupport_ShouldPauseBonusRuntime()
-    {
-        return _isEndLevelFreezeActive;
     }
 
     /// <summary>

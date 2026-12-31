@@ -62,6 +62,11 @@ public sealed class EnemyMovementSimulation
     }
 
     /// <summary>
+    /// Gets the vegetable freeze that suspends enemy updates.
+    /// </summary>
+    public EnemyFreeze Freeze { get; } = new();
+
+    /// <summary>
     /// Resets the simulation's internal counters and preference-generator state.
     /// The caller remains responsible for initializing its entities and board.
     /// </summary>
@@ -70,6 +75,7 @@ public sealed class EnemyMovementSimulation
         _basePreferenceSystem.Reset();
         _chaseSystem.Reset();
         _speedSystem.Reset();
+        Freeze.Reset();
     }
 
     /// <summary>
@@ -82,16 +88,31 @@ public sealed class EnemyMovementSimulation
         Vector2I playerCurrentDirection,
         Action<MonsterEntity>? afterPixelStep = null)
     {
+        // The life clock runs first: a chase that ends on this tick already receives a
+        // base preference, and a freeze that ends on this tick already lets enemies move.
+        _chaseSystem.AdvanceOneTick(monsters, Freeze.IsActive);
+        Freeze.AdvanceOneTick(_chaseSystem.LifeSecondChanged);
+
         _navigationGrid.RebuildAllowedDirections(_mazeGrid, _gateSystem);
-        _navigationGrid.BuildBfsGuidanceFromPlayer(_playfield.ArcadePixelToLogicalCell(playerArcadePixelPos));
 
-        _basePreferenceSystem.PrepareBasePreferredDirections(monsters, playerCurrentDirection);
+        if (Freeze.IsActive)
+        {
+            _basePreferenceSystem.SkipOneTick();
+        }
+        else
+        {
+            _basePreferenceSystem.PrepareBasePreferredDirections(monsters, playerCurrentDirection);
+            _chaseSystem.ApplyBfsOverride(
+                monsters,
+                _navigationGrid,
+                _playfield.ArcadePixelToLogicalCell);
+        }
 
-        _chaseSystem.AdvanceOneTick(monsters);
-        _chaseSystem.ApplyBfsOverride(
-            monsters,
-            _navigationGrid,
-            _playfield.ArcadePixelToLogicalCell);
+        // Rebuilt after its use: arcade enemies follow the guidance of the previous tick.
+        _navigationGrid.BuildBfsGuidanceFromPlayer(EnemyPlayfield.GetChaseTargetCell(playerArcadePixelPos));
+
+        if (Freeze.IsActive)
+            return;
 
         // Arcade order (0x40B1 / 0x40B4): the sub-step count is computed once per
         // tick from the global accumulator, then each enemy runs ALL of its

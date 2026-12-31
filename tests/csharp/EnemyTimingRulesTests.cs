@@ -57,6 +57,24 @@ public sealed class EnemyTimingRulesTests
     }
 
     /// <summary>
+    /// Running chases were seen counting down during a freeze. A window that opens during
+    /// one was never recorded: it is skipped here because of the arcade routine order.
+    /// </summary>
+    [Fact]
+    public void AFreezeLetsChasesExpireAndSkipsNewOnes()
+    {
+        var life = new LifeClocks(level: 15);
+        while (life.Enemies.Count(enemy => enemy.ChaseTimer > 0) < 2)
+            life.AdvanceOneTick();
+
+        int[] before = life.Enemies.Select(enemy => enemy.ChaseTimer).ToArray();
+        for (int tick = 0; tick < 2 * 60; tick++)
+            life.Chase.AdvanceOneTick(life.Enemies, enemiesFrozen: true);
+
+        Assert.Equal(before.Select(timer => Math.Max(0, timer - 2)), life.Enemies.Select(enemy => enemy.ChaseTimer));
+    }
+
+    /// <summary>
     /// Not observed yet: with four enemies out, the killed one takes the empty lair.
     /// </summary>
     [Fact]

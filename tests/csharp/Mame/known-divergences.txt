@@ -12,6 +12,9 @@
 [chase guidance ties]
 
 [free-running windows]
-# The arcade reads its chase guidance map before it is fully rebuilt.
+# The arcade reads a cell of its chase guidance map that is not rewritten yet.
 20261231_183021_003 from sample 171: sample 375 slot 0: arcade (88,37) Up, C# (88,39) Down
 20261231_183021_003 from sample 713: sample 822 slot 1: arcade (39,166) Left, C# (41,166) Right
+20261231_192349_003_level_3 from sample 906: sample 1015 slot 1: arcade (10,166) Right, C# (8,164) Up
+20261231_192349_003_level_3 from sample 1930: sample 1976 slot 3: arcade (119,22) Left, C# (120,21) Up
+20261231_192643_005_level_4 from sample 884: sample 901 slot 2: arcade (8,135) Down, C# (9,134) Right

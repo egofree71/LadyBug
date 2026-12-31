@@ -612,7 +612,7 @@ Level.cs is currently the runtime coordinator for one active board.
 - initialize collectible color cycling for hearts and letters
 - own the current bonus vegetable runtime state
 - award vegetable bonus score when the central bonus is collected
-- freeze enemy movement after a vegetable bonus pickup while keeping enemy collisions fatal
+- pause the game, then freeze enemies after a vegetable bonus pickup while keeping enemy collisions fatal
 - configure the maze-border enemy-release timer for the current level number
 - detect board completion when all progression collectibles are consumed
 - own the initial level-transition screen state before the first active life enters the maze
@@ -647,7 +647,8 @@ Level.cs is currently the runtime coordinator for one active board.
 - collectible field management: CollectibleFieldRuntime
 - maze + gate collision evaluation: PlayfieldCollisionResolver
 - enemy state, enemy views, enemy navigation, chase, release and reset: EnemyRuntime
-- bonus vegetable visibility / collection / freeze timing: current Level-owned prototype runtime
+- bonus vegetable visibility / collection: VegetableBonusRuntime, advanced by Level after the player
+- vegetable freeze timing: EnemyFreeze, inside EnemyMovementSimulation
 - collectible scoring calculation: CollectibleScoreService
 - SPECIAL / EXTRA word progress: WordProgressState
 - lives: PlayerLifeState
@@ -825,21 +826,24 @@ Level checks this after each non-skull collectible pickup:
 
 ### 7.8 Bonus vegetable
 
-The central bonus vegetable system is now implemented as a first playable gameplay feature.
+The central bonus vegetable system is implemented.
 
 Current behavior:
 - a bonus vegetable can appear in the central area after the enemy-release conditions are met
 - collecting the vegetable awards the level-dependent vegetable bonus value
-- after the vegetable is collected, enemy movement is frozen for a short runtime period
+- the vegetable is collected at the exact center of its cell
+- the whole game then pauses for 33 ticks, without popup
+- enemies stay frozen until the life second has changed five times (241 to 300 ticks)
 - frozen enemies remain collision-active and still kill the player on contact
 - the freeze affects enemy movement / AI updates only; it does not disable player movement or enemy hitboxes
-- the implementation follows the reverse-engineered gameplay rule, but the exact low-level arcade timing / visual rendering may still need refinement
+- timing is checked against MAME recordings; what the arcade displays during the pause is not known
 
 Current arcade-facing rule:
 ```text
 vegetable collected
 -> award vegetable score
--> freeze enemy movement temporarily
+-> pause the game for 33 ticks
+-> freeze enemy movement for five life-second changes
 -> keep enemy collision fatal
 ```
 
@@ -1210,8 +1214,8 @@ player death.
 
 The runtime preserves the arcade processing order: the sub-step count is computed
 once per fixed tick, then Enemy0 completes all of its sub-steps before Enemy1,
-Enemy2 and Enemy3. When the vegetable-freeze state is active, Level skips enemy
-movement updates but still checks collision-active monsters after player movement,
+Enemy2 and Enemy3. When the vegetable freeze is active, the simulation skips enemy
+movement updates but Level still checks collision-active monsters after player movement,
 so frozen enemies remain fatal.
 
 **MonsterEntity** stores the gameplay state of one enemy slot:
@@ -1263,7 +1267,7 @@ both the navigation grid and the local playfield resolver.
 
 On every sub-step, including immediately after a decision-center choice,
 `EnemyMovementAi` also evaluates the precise rotating-gate reversal probes. The
-near/far offsets are Left (-1), Up (-2/-4), Right (+2/+8), Down (+1/+7) on the
+offsets are Left (-1), Up (-4), Right (+8), Down (+7) on the
 movement axis. `EnemyPlayfield.IsTurningGateArmAt(...)` reports only the diagonal arm of
 a gate being turned; a gate at rest never reverses an enemy.
 
@@ -1318,9 +1322,9 @@ Current implemented behavior:
 - fallback candidates are validated through both the enemy navigation grid and the local playfield / gate probe
 - apparent center reversals can be normal fallback results after rejection, not forced-reversal events
 - outside decision centers, preferred direction and fallback are ignored and the enemy normally keeps its current direction
-- precise near/far gate probes can force an immediate reversal on any sub-step when they meet the diagonal arm of a gate being turned
+- one precise gate probe per direction can force an immediate reversal on any sub-step when it meets the diagonal arm of a gate being turned
 - normal local movement probes use simulator-derived directional offsets: left = X-1,Y; up = X,Y-7; right = X+8,Y; down = X,Y+2
-- gate-reversal probes use the arcade offsets in gameplay coordinates: left X-1, up Y-2/Y-4, right X+2/X+8, down Y+1/Y+7
+- gate-reversal probes use the arcade offsets in gameplay coordinates: left X-1, up Y-4, right X+8, down Y+7
 - enemy directions use a separate MonsterDir enum: Left=0x01, Up=0x02, Right=0x04, Down=0x08
 - navigation considers the static maze and current rotating-gate states
 - base preferred directions are recalculated continuously before chase/BFS override
@@ -1804,7 +1808,7 @@ The following is already implemented and functional:
 - enemy center decisions use a local `61C1`-like rejected-direction mask
 - enemy fallback scans the arcade order Left, Down, Right, Up / raw 01, 02, 04, 08 only after preferred and current directions both fail
 - enemy fallback validates candidates through the navigation grid and local playfield / gate probe
-- outside centers, enemies normally keep their current direction, but precise near/far gate probes can force an immediate reversal
+- outside centers, enemies normally keep their current direction, but a precise gate probe can force an immediate reversal
 - enemy local movement probes and gate-reversal probes use separate reverse-engineered directional offsets
 - enemies use a navigation grid generated from the static maze and current rotating-gate states
 - enemies can receive temporary BFS chase guidance toward the player, including chase timers armed while waiting in the lair
@@ -1872,7 +1876,7 @@ Current limitations include:
 - enemy release from and return to the lair are simplified and do not reproduce every visual / state transition from the arcade
 - chase activation and duration now use the extracted ROM tables; the alternative difficulty-table label mapping remains configurable rather than hard-wired to an unverified UI label
 - enemy speed now uses the extracted level/time tables and a global fractional accumulator; resetting its fractional phase on each life is a documented approximation
-- vegetable bonus / freeze is implemented as a first playable feature, but exact arcade duration, central-area state transitions, and low-level visual timing may need more traces
+- vegetable freeze and pause durations match MAME recordings, but central-area state transitions and the display during the pause may need more traces
 
 ## 23. Current Development Priority
 

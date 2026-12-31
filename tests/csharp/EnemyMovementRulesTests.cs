@@ -19,28 +19,28 @@ public sealed class EnemyMovementRulesTests
     /// is too late: the gate is at rest and the enemy keeps going.
     /// </summary>
     /// <remarks>
-    /// The recordings confirm reversals of enemies moving right, left and up, and the
-    /// late pass of an enemy moving left. The exact limits of the other cases follow from the
-    /// documented probes and the shape of the diagonals.
+    /// The recordings confirm reversals in the four directions, and the late pass of an
+    /// enemy moving left. The exact limits follow from the probed pixel and the 8x8 corner
+    /// tile that holds the arm.
     /// </remarks>
     [Theory]
-    // First and last pixels of each approach where a probe meets the arm.
+    // First and last pixels of each approach where the probe meets the arm.
     [InlineData(15, 38, MonsterDir.Right, true, false)]
     [InlineData(16, 38, MonsterDir.Right, true, true)]
-    [InlineData(29, 38, MonsterDir.Right, true, true)]
-    [InlineData(30, 38, MonsterDir.Right, true, false)]
+    [InlineData(23, 38, MonsterDir.Right, true, true)]
+    [InlineData(25, 38, MonsterDir.Right, true, false)]
     [InlineData(49, 38, MonsterDir.Left, false, false)]
     [InlineData(48, 38, MonsterDir.Left, false, true)]
     [InlineData(41, 38, MonsterDir.Left, false, true)]
     [InlineData(39, 38, MonsterDir.Left, false, false)]
     [InlineData(24, 13, MonsterDir.Down, false, false)]
     [InlineData(24, 14, MonsterDir.Down, false, true)]
-    [InlineData(24, 27, MonsterDir.Down, false, true)]
-    [InlineData(24, 28, MonsterDir.Down, false, false)]
+    [InlineData(24, 21, MonsterDir.Down, false, true)]
+    [InlineData(24, 23, MonsterDir.Down, false, false)]
     [InlineData(24, 49, MonsterDir.Up, true, false)]
     [InlineData(24, 48, MonsterDir.Up, true, true)]
-    [InlineData(24, 39, MonsterDir.Up, true, true)]
-    [InlineData(24, 37, MonsterDir.Up, true, false)]
+    [InlineData(24, 41, MonsterDir.Up, true, true)]
+    [InlineData(24, 39, MonsterDir.Up, true, false)]
     // Same positions, arm in the other corners.
     [InlineData(19, 38, MonsterDir.Right, false, false)]
     [InlineData(45, 38, MonsterDir.Left, true, false)]
@@ -124,19 +124,23 @@ public sealed class EnemyMovementRulesTests
         simulation.Reset();
         Assert.Equal(composed, RunSimulation());
 
-        string[] RunSimulation() => Run((enemies, position, direction) =>
+        string[] RunSimulation() => Run(simulation.Freeze, (enemies, position, direction) =>
             simulation.AdvanceOneTick(enemies, position, direction));
 
         string[] RunComposition()
         {
             var composition = new EnemyTickComposition(level);
-            return Run((enemies, position, direction) => composition.AdvanceOneTick(
+            return Run(composition.Freeze, (enemies, position, direction) => composition.AdvanceOneTick(
                 board, enemies, position, direction,
-                updateChaseTimers: () => composition.Chase.AdvanceOneTick(enemies),
+                advanceLifeClock: () =>
+                {
+                    composition.Chase.AdvanceOneTick(enemies, composition.Freeze.IsActive);
+                    return composition.Chase.LifeSecondChanged;
+                },
                 lifeSeconds: () => composition.Chase.LifeSecondsCapped));
         }
 
-        string[] Run(Action<MonsterEntity[], Vector2I, Vector2I> advance)
+        string[] Run(EnemyFreeze freeze, Action<MonsterEntity[], Vector2I, Vector2I> advance)
         {
             var directions = new[] { Vector2I.Right, Vector2I.Down, Vector2I.Left, Vector2I.Up };
             MonsterEntity[] enemies = Enumerable.Range(0, 4)
@@ -145,7 +149,13 @@ public sealed class EnemyMovementRulesTests
 
             for (int tick = 0; tick < ticks; tick++)
             {
-                advance(enemies, LevelCoordinateSystem.GameplayAnchorArcade, directions[tick / 40 % 4]);
+                // The last freeze is still active when the simulation is reset.
+                if (tick == ticks / 2 || tick == ticks - 1)
+                    freeze.Start();
+
+                // The player crosses the top row again and again.
+                Vector2I player = LevelCoordinateSystem.GameplayAnchorArcade + new Vector2I(tick % 160, 0);
+                advance(enemies, player, directions[tick / 40 % 4]);
                 trajectory[tick] = string.Join(" ", enemies.Select(enemy =>
                     $"{enemy.ArcadePixelPos}{enemy.Direction}{enemy.PreferredDirection}{enemy.ChaseTimer}"));
             }

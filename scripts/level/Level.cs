@@ -605,6 +605,7 @@ public partial class Level : Node2D
 
         AdvanceBoardSimulationOneTick();
         _player?.AdvanceOneSimulationTick();
+        _vegetableBonusRuntime?.AdvanceOneSimulationTick();
         CheckPlayerEnemyCollisions();
     }
 

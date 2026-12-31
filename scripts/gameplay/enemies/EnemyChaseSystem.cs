@@ -104,6 +104,11 @@ public sealed class EnemyChaseSystem
     public int LifeSecondsCapped => Math.Min(_b8, LifeSecondsCap);
 
     /// <summary>
+    /// Gets whether the life-seconds clock changed during the last tick.
+    /// </summary>
+    public bool LifeSecondChanged { get; private set; }
+
+    /// <summary>
     /// Resets the timing state used to select temporary chase windows.
     /// </summary>
     /// <remarks>
@@ -116,23 +121,28 @@ public sealed class EnemyChaseSystem
         _divider = -LifeClockStartDelayTicks;
         _b8 = 0;
         _roundRobinIndex = 0;
+        LifeSecondChanged = false;
     }
 
     /// <summary>
     /// Advances chase countdowns and possibly activates one round-robin enemy.
     /// </summary>
     /// <param name="monsters">The four enemy slots owned by the enemy runtime.</param>
+    /// <param name="enemiesFrozen">Whether the vegetable freeze suspends enemy updates.</param>
     /// <remarks>
-    /// Timers decrement on the one-second B8 boundary. The activation window is
-    /// evaluated one tick later, like the arcade (0x61B6 == 0x3B).
+    /// Timers decrement on the one-second B8 boundary, even during a freeze. The
+    /// activation window is evaluated one tick later, like the arcade (0x61B6 == 0x3B).
     /// The window is skipped, without advancing the round robin, while no enemy is
     /// in the maze. The selected slot itself can be waiting in the lair or dead.
+    /// A freeze skips the window too: this follows from the documented arcade routine
+    /// order, but no recording contains a window that opens during a freeze.
     /// </remarks>
-    public void AdvanceOneTick(IReadOnlyList<MonsterEntity> monsters)
+    public void AdvanceOneTick(IReadOnlyList<MonsterEntity> monsters, bool enemiesFrozen = false)
     {
         _divider++;
+        LifeSecondChanged = _divider == B8TickDivider;
 
-        if (_divider == B8TickDivider)
+        if (LifeSecondChanged)
         {
             _divider = 0;
             _b8++;
@@ -144,7 +154,7 @@ public sealed class EnemyChaseSystem
             }
         }
 
-        if (_divider != 1 || !IsActivationWindowOpen() || !IsAnyEnemyInMaze(monsters))
+        if (enemiesFrozen || _divider != 1 || !IsActivationWindowOpen() || !IsAnyEnemyInMaze(monsters))
             return;
 
         int selectedIndex = _roundRobinIndex & 0x03;

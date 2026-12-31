@@ -106,7 +106,8 @@ public sealed class EnemyNavigationGrid
     /// </summary>
     /// <remarks>
     /// This should be called before BFS generation because pivoting gates can change
-    /// which neighbor cells are reachable during the current tick.
+    /// which neighbor cells are reachable during the current tick. The existing BFS
+    /// guidance is kept: chasing enemies read it before it is rebuilt.
     /// </remarks>
     public void RebuildAllowedDirections(MazeGrid mazeGrid, GateSystem gateSystem)
     {
@@ -137,7 +138,6 @@ public sealed class EnemyNavigationGrid
                 _cells[x, y].IsStraightCorridor =
                     staticExits == (MonsterDir.Left | MonsterDir.Right) ||
                     staticExits == (MonsterDir.Up | MonsterDir.Down);
-                _cells[x, y].BfsDirection = MonsterDir.None;
             }
         }
     }
@@ -156,6 +156,9 @@ public sealed class EnemyNavigationGrid
     {
         if (!IsInside(playerCell))
             return;
+
+        foreach (EnemyNavigationCell cell in _cells)
+            cell.BfsDirection = MonsterDir.None;
 
         bool[,] visited = new bool[Width, Height];
         List<Vector2I> layer = new() { playerCell };
