@@ -20,13 +20,6 @@ namespace LadyBug.Actors;
 internal static class PlayerTurnWindowResolver
 {
     /// <summary>
-    /// Coordinate-space mirror used by the original arcade runtime for vertical
-    /// player positions. Our Godot gameplay Y grows downward from the top of the
-    /// maze, while turn-window Y lanes use the original mirrored screen Y.
-    /// </summary>
-    private const int OriginalScreenYMirrorOrigin = 0xDD;
-
-    /// <summary>
     /// All original movement comparisons were effectively performed on 8-bit
     /// coordinates. These helpers preserve the same wrapping behavior around the
     /// maze edges without exposing byte arithmetic to the movement motor.
@@ -284,7 +277,7 @@ internal static class PlayerTurnWindowResolver
     /// </summary>
     private static int ToOriginalScreenY(int godotArcadeY)
     {
-        return ToWrappedCoordinate(OriginalScreenYMirrorOrigin - godotArcadeY);
+        return ToWrappedCoordinate(LevelCoordinateSystem.MirrorOriginalScreenY(godotArcadeY));
     }
 
     /// <summary>
@@ -292,6 +285,6 @@ internal static class PlayerTurnWindowResolver
     /// </summary>
     private static int FromOriginalScreenY(int originalScreenY)
     {
-        return OriginalScreenYMirrorOrigin - ToWrappedCoordinate(originalScreenY);
+        return LevelCoordinateSystem.MirrorOriginalScreenY(ToWrappedCoordinate(originalScreenY));
     }
 }

@@ -1,90 +1,80 @@
-# Tests and observations
+# Tests
 
-This directory keeps testing tools and future regression fixtures separate from
-the Godot game. No production C# changes or automated gameplay-regression tests are
-introduced by the observation tools.
-
-## Directory layout
-
-- `tools/mame/`: Lua recorder and Python recording validation tools.
-- `fixtures/`: future, curated test inputs and expected results.
-  See [fixture guidelines](fixtures/README.md).
-
-## Record an observation
-
-The interactive recorder runs in MAME, not in Godot. It is based on the
-observation readers previously used by the project.
-
-From a working MAME installation on Windows (with the game already configured):
+C# regression tests for the enemy engine. They run without Godot or MAME, on the
+real game assembly and the real `data/maze.json`. Test code never ships with the
+game: `LadyBug.csproj` excludes `tests/`, and `.gdignore` hides it from Godot.
 
 ```powershell
-.\mame.exe ladybug -autoboot_script "C:\path\to\LadyBug\tests\tools\mame\mame_interactive_observation.lua" -window
+dotnet build .\LadyBug.csproj
+dotnet test .\tests\csharp\LadyBug.Tests.csproj
 ```
 
-Replace the example path with the actual path to the checked-out repository.
+Requires the .NET 8 SDK and access to NuGet for the first restore.
 
-1. Play normally and press **K** to start a recording.
-2. Play the desired sequence. A red recording indicator shows the number of
-   observations collected, including the initial observation.
-3. Press **K** again to stop and save the recording.
-4. Repeat for each independent scenario.
+## Contents
 
-The recorder writes `observation_interactive_YYYYMMDD_HHMMSS_NNN.jsonl`
-in MAME's working directory by default. The output directory and hotkey
-can be configured at the beginning of the Lua script.
+| File | Role |
+| --- | --- |
+| `csharp/MameReplayTests.cs` | Replays MAME recordings against the engine |
+| `csharp/EnemyMovementRulesTests.cs` | Movement rules the recordings do not exercise |
+| `csharp/EnemyTimingRulesTests.cs` | Documented speed, chase and preference timing |
+| `csharp/EnemyReleaseBorderTimerTests.cs` | Border timer |
+| `csharp/TestBoard.cs`, `EnemyTickComposition.cs` | Wiring of production classes |
+| `csharp/Mame/` | Recording reader, recordings, documented divergences |
+| `tools/mame/mame_interactive_observation.lua` | MAME recorder |
 
-## Output format
+## Documented divergences
 
-Each line is a standalone JSON object (JSON Lines / JSONL), not an element
-of a single JSON document:
+`csharp/Mame/known-divergences.txt` lists every known difference between the arcade
+and the C# engine; `doc/enemy_movement_mame_divergences.md` explains them.
 
-- `start`: recording metadata and the initial observation (sample 0).
-- `frame`: one subsequent video-frame observation.
-- `end`: sample count, diagnostic event count and stop reason.
+A replay test fails in two cases:
 
-The sample count includes the initial observation. A missing end record
-indicates incomplete output. A reason other than `key` should be reviewed
-before the recording is used as a test input.
+- **New** line: a regression, or an intended change of behavior.
+- **No longer observed** line: a fix. Delete the line in the same commit.
 
-Video-frame observations are not necessarily game-logic updates. Diagnostic
-changes are sampled between frames, not at the exact instruction that wrote
-them. Unknown gate states remain unknown in the raw data.
+The failure message prints lines in the format of the file. Green therefore means
+"the engine behaves as documented", not "the engine matches the arcade".
 
-Preserve the original recording for analysis. Do not assume all diagnostic
-fields belong in the final fixtures. No ROMs, MAME save states or recordings
-are included in this directory at this stage.
+## Add a recording
 
-## Validate a recording
+1. Start MAME with the recorder (adapt both paths):
 
-The Python 3 tool in `tools/mame/validate_recording.py` checks the recording
-envelope, JSON syntax, consecutive sample indexes and video-frame numbers,
-and the declared sample count. It reports unexpected stop reasons as warnings.
-It does not validate gameplay or infer simulation ticks.
+   ```powershell
+   .\mame.exe ladybug -autoboot_script "C:\path\to\LadyBug\tests\tools\mame\mame_interactive_observation.lua" -window
+   ```
 
-From the repository root on Windows (replace the example path):
+2. Press **K** to start, play, and press **K** again to stop within the same life. The JSONL file is
+   written to MAME's working directory.
+3. Compress it into the recordings folder:
 
-```powershell
-py -3 tests/tools/mame/validate_recording.py "C:\path\to\observation.jsonl"
-```
+   ```powershell
+   $name = "observation_interactive_YYYYMMDD_HHMMSS_NNN.jsonl"
+   $source = [IO.File]::OpenRead("C:\path\to\$name")
+   $target = [IO.File]::Create("$PWD\tests\csharp\Mame\Recordings\$name.gz")
+   $gzip = [IO.Compression.GZipStream]::new($target, [IO.Compression.CompressionLevel]::Optimal)
+   $source.CopyTo($gzip); $gzip.Dispose(); $target.Dispose(); $source.Dispose()
+   ```
 
-For an ordinary JSON document suitable for a JSON editor, add an output path:
+4. Add one line with the level played to `MameRecording.All`.
+5. Run the tests, review the reported lines, and add them to
+   `known-divergences.txt` once they are understood. Update the expected number of
+   deterministic windows in `FreeRunningDeterministicWindows`.
 
-```powershell
-py -3 tests/tools/mame/validate_recording.py "C:\path\to\observation.jsonl" --export-json "C:\path\to\observation.json"
-```
+The reader rejects incomplete or discontinuous files and a wrong border period for
+the declared level. The replays currently assume level 1: other levels need their
+own deterministic threshold in `MameReplayTests`, and fractional speeds need the
+accumulator phase.
 
-The export is a JSON array of the original records, not a minimal fixture.
-It preserves the data and refuses to overwrite an existing file.
-No third-party Python packages are required.
+## How samples are interpreted
 
-Run the structural tests (no MAME required):
-
-```powershell
-py -3 -B -m unittest discover -s tests/tools/mame -p "test_*.py"
-```
-
-## Next step
-
-Define and validate a minimal fixture format, then add a separate regression
-test runner for the existing C# code. The runner should not introduce
-test-specific behavior into production classes.
+- One video frame is one gameplay tick when the byte counter `61B9` decrements.
+  It stops for the 30 frames of a pickup popup.
+- Enemies move before the player: a tick reads the player from the previous sample.
+- Raw vertical coordinates are mirrored; `ArcadeFrame` converts them.
+- Gate tiles `42` and `48` are displayed for one frame before the navigation map
+  changes, so the gate keeps its previous state during that frame.
+- About half of the frames are sampled while the arcade rebuilds its guidance map.
+  Only complete maps are compared.
+- The random source is not recorded. In random mode the recorded preference is used
+  as an input, from the current or the previous sample.

@@ -13,26 +13,46 @@ using Godot;
 /// easier to read and avoids scattering cell-size / render-scale assumptions
 /// through unrelated systems.
 /// </remarks>
-internal sealed class LevelCoordinateSystem
+public sealed class LevelCoordinateSystem
 {
-    private readonly int _cellSizeArcade;
+    /// <summary>
+    /// Logical cell size in original arcade pixels.
+    /// </summary>
+    public const int CellSizeArcade = 16;
+
+    /// <summary>
+    /// Player / collectible gameplay anchor inside one logical cell.
+    /// </summary>
+    /// <remarks>
+    /// Enemies use a decision center one pixel higher; see EnemyMovementTuning.
+    /// </remarks>
+    public static readonly Vector2I GameplayAnchorArcade = new(8, 7);
+
+    // Origin of the vertical mirror between gameplay Y and original player Y.
+    private const int OriginalScreenYMirrorOrigin = 0xDD;
+
     private readonly int _renderScale;
-    private readonly Vector2I _gameplayAnchorArcade;
 
     /// <summary>
     /// Creates a coordinate system for one level layout.
     /// </summary>
-    /// <param name="cellSizeArcade">Logical cell size in original arcade pixels.</param>
     /// <param name="renderScale">Scale factor from arcade pixels to Godot scene pixels.</param>
-    /// <param name="gameplayAnchorArcade">Gameplay anchor inside one logical cell.</param>
-    public LevelCoordinateSystem(
-        int cellSizeArcade,
-        int renderScale,
-        Vector2I gameplayAnchorArcade)
+    public LevelCoordinateSystem(int renderScale)
     {
-        _cellSizeArcade = cellSizeArcade;
         _renderScale = renderScale;
-        _gameplayAnchorArcade = gameplayAnchorArcade;
+    }
+
+    /// <summary>
+    /// Converts a player gameplay Y into the original mirrored screen Y, or back.
+    /// </summary>
+    /// <remarks>
+    /// Gameplay Y grows downward from the top of the maze while the original
+    /// runtime uses a mirrored vertical axis. The conversion is its own inverse.
+    /// Callers that need 8-bit wrapping apply it themselves.
+    /// </remarks>
+    public static int MirrorOriginalScreenY(int y)
+    {
+        return OriginalScreenYMirrorOrigin - y;
     }
 
     /// <summary>
@@ -40,7 +60,7 @@ internal sealed class LevelCoordinateSystem
     /// </summary>
     public Vector2I LogicalCellToArcadePixel(Vector2I cell)
     {
-        return cell * _cellSizeArcade + _gameplayAnchorArcade;
+        return cell * CellSizeArcade + GameplayAnchorArcade;
     }
 
     /// <summary>
@@ -49,15 +69,15 @@ internal sealed class LevelCoordinateSystem
     /// </summary>
     public Vector2I ArcadePixelToLogicalCell(Vector2I arcadePixel)
     {
-        int halfCell = _cellSizeArcade / 2;
+        int halfCell = CellSizeArcade / 2;
 
         int x = FloorDiv(
-            arcadePixel.X - _gameplayAnchorArcade.X + halfCell,
-            _cellSizeArcade);
+            arcadePixel.X - GameplayAnchorArcade.X + halfCell,
+            CellSizeArcade);
 
         int y = FloorDiv(
-            arcadePixel.Y - _gameplayAnchorArcade.Y + halfCell,
-            _cellSizeArcade);
+            arcadePixel.Y - GameplayAnchorArcade.Y + halfCell,
+            CellSizeArcade);
 
         return new Vector2I(x, y);
     }
@@ -68,8 +88,8 @@ internal sealed class LevelCoordinateSystem
     public Vector2I GatePivotToArcadePixel(Vector2I pivot)
     {
         return new Vector2I(
-            pivot.X * _cellSizeArcade,
-            pivot.Y * _cellSizeArcade);
+            pivot.X * CellSizeArcade,
+            pivot.Y * CellSizeArcade);
     }
 
     /// <summary>

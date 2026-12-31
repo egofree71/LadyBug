@@ -114,9 +114,11 @@ scripts/
 │  │  ├─ EnemyLevelCatalog.cs
 │  │  ├─ EnemyLevelDefinition.cs
 │  │  ├─ EnemyMovementAi.cs
+│  │  ├─ EnemyMovementSimulation.cs
 │  │  ├─ EnemyMovementTuning.cs
 │  │  ├─ EnemyNavigationCell.cs
 │  │  ├─ EnemyNavigationGrid.cs
+│  │  ├─ EnemyPlayfield.cs
 │  │  ├─ EnemyReleaseBorderTimer.cs
 │  │  ├─ EnemyRuntime.cs
 │  │  ├─ EnemySpeedSystem.cs
@@ -189,6 +191,7 @@ doc/
 ├─ current_implementation.md
 ├─ collectibles_reverse_engineering.md
 ├─ enemy_movement.md
+├─ enemy_movement_mame_divergences.md
 ├─ enemy_sprite_selection.md
 ├─ gameplay_timers_reverse_engineering.md
 ├─ maze_reverse_engineering.md
@@ -588,7 +591,7 @@ Coordinate conversion has been extracted from Level into LevelCoordinateSystem.
 - GatePivotToScenePosition(...)
 
 **Important:**
-Level remains the public owner of coordinate conversion for other gameplay systems, but the conversion math lives in LevelCoordinateSystem.
+Level remains the public owner of coordinate conversion for other gameplay systems, but the conversion math, the board constants and the original mirrored screen Y live in LevelCoordinateSystem.
 
 ## 6. Level Runtime Logic
 
@@ -1251,13 +1254,13 @@ directions separately.
 **EnemyMovementAi** performs one active enemy sub-step of exactly one arcade pixel.
 At decision centers it follows the validated preferred -> current -> fallback
 order, using a local `61C1`-like rejected-direction mask and the fixed arcade
-fallback order Left, Up, Right, Down. Candidate directions are validated through
+fallback order Left, Down, Right, Up. Candidate directions are validated through
 both the navigation grid and the local playfield resolver.
 
 On every sub-step, including immediately after a decision-center choice,
 `EnemyMovementAi` also evaluates the precise rotating-gate reversal probes. The
 near/far offsets are Left (-1/-3), Up (-1/-7), Right (+2/+8), Down (+2/+4) on the
-movement axis. `Level.IsGateBlockingEnemyProbe(...)` reports only a semantic gate
+movement axis. `EnemyPlayfield.IsGateBlockingProbe(...)` reports only a semantic gate
 block, avoiding the earlier broad gate/boundary reversal rule.
 
 **EnemyBasePreferenceSystem** prepares non-chase preferred directions continuously
@@ -1301,7 +1304,7 @@ Current implemented behavior:
 - at decision centers, the preferred direction is validated before movement
 - if the preferred direction is rejected, the current direction is tested before fallback
 - preferred/current-direction rejection feeds a local `61C1`-like rejected-direction mask
-- fallback scans the arcade direction order Left, Up, Right, Down / 01, 02, 04, 08 only after preferred and current directions both fail
+- fallback scans the arcade direction order Left, Down, Right, Up / raw 01, 02, 04, 08 only after preferred and current directions both fail
 - fallback candidates are validated through both the enemy navigation grid and the local playfield / gate probe
 - apparent center reversals can be normal fallback results after rejection, not forced-reversal events
 - outside decision centers, preferred direction and fallback are ignored and the enemy normally keeps its current direction
@@ -1312,7 +1315,7 @@ Current implemented behavior:
 - navigation considers the static maze and current rotating-gate states
 - base preferred directions are recalculated continuously before chase/BFS override
 - B9 starts at 0xB3 and switches mode at 0x90 on odd levels or 0x24 on even levels
-- the deterministic mode rotates the player's current/effective direction through the four enemy direction bits
+- the deterministic mode rotates the player's current/effective direction through Left, Up, Right, Down, one step per enemy slot
 - the pseudo-random mode generates one direction per enemy through a reproducible C# approximation of the Z80 R-register source
 - a BFS guidance map can temporarily override preferred directions during chase phases
 - chase activation follows the level/pattern ROM tables rather than a single first-threshold approximation
@@ -1402,7 +1405,7 @@ Remaining approximations / open points:
 - the rejected-direction mask is local to one Godot decision call rather than persisting across multiple sub-steps of the same enemy frame
 - the precise semantic mapping from every original local tile code to the high-level rotating-gate model is not reproduced literally
 - the exact enemy path and visual state progression while leaving or returning to the lair remain simplified
-- enemy behavior has been tested in the running game, but there is still no automated full-project movement regression suite
+- enemy movement is covered by automated tests that replay MAME recordings; the measured differences are listed in `enemy_movement_mame_divergences.md`
 
 ## 14. Rotating Gate System
 
@@ -1789,7 +1792,7 @@ The following is already implemented and functional:
 - enemy center decisions use preferred-direction validation before movement
 - enemy center decisions test the current direction before falling back when the preferred direction is rejected
 - enemy center decisions use a local `61C1`-like rejected-direction mask
-- enemy fallback scans the arcade order Left, Up, Right, Down / 01, 02, 04, 08 only after preferred and current directions both fail
+- enemy fallback scans the arcade order Left, Down, Right, Up / raw 01, 02, 04, 08 only after preferred and current directions both fail
 - enemy fallback validates candidates through the navigation grid and local playfield / gate probe
 - outside centers, enemies normally keep their current direction, but precise near/far gate probes can force an immediate reversal
 - enemy local movement probes and gate-reversal probes use separate reverse-engineered directional offsets
@@ -1835,7 +1838,7 @@ The following systems are still not implemented yet:
 - immediate separate next-level transition when SPECIAL or EXTRA is completed
 - credits / coin / arcade-style free-play handling
 - top score display
-- automated movement / enemy regression tests
+- automated player-movement regression tests
 
 ## 22. Current Limitations
 

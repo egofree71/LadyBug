@@ -16,11 +16,14 @@
     </PackageReference>
   </ItemGroup>
 
-  <!-- Test the built game assembly directly; avoid compiling separate copies. -->
   <ItemGroup>
+    <!-- Test the built game assembly and the game's own maze data, not copies. -->
     <ProjectReference Include="../../LadyBug.csproj" />
-    <None Update="Fixtures/**/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../data/maze.json" Link="maze.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Mame/Recordings/*.gz" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="Mame/known-divergences.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+
   <!-- Godot 4.6.2 may pass its generators transitively to this project
        (godotengine/godot#87753). Remove only that compiler analyzer from
        the test project, leaving the game's generators and xUnit analyzers intact.
@@ -30,7 +33,5 @@
       <_GodotGenerator Include="@(Analyzer->WithMetadataValue('Filename', 'Godot.SourceGenerators'))" />
       <Analyzer Remove="@(_GodotGenerator)" />
     </ItemGroup>
-    <Message Importance="High" Text="Excluded Godot source generator from test compilation."
-             Condition="'@(_GodotGenerator)' != ''" />
   </Target>
 </Project>

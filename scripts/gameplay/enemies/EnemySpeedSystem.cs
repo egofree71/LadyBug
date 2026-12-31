@@ -41,17 +41,23 @@ public sealed class EnemySpeedSystem
         0x15, 0x15, 0x18, 0x18, 0x18, 0x18, 0x18, 0x20
     };
 
-    /// <summary>
-    /// Selects the hard-difficulty speed table (arcade DIP hard side).
-    /// </summary>
-    /// <remarks>
-    /// Default false = factory-default arcade switches, matching the traces used
-    /// for validation (0x61C3 == 0x10 measured at level-1 start).
-    /// </remarks>
-    public static bool UseHardSpeedTable { get; set; }
+    // Speed table selected by the arcade difficulty switch.
+    private readonly byte[] _speedTable;
 
     // Global fractional accumulator shared by all enemies (arcade RAM 0x61B5).
     private int _accumulator;
+
+    /// <summary>
+    /// Creates the speed system for one arcade difficulty setting.
+    /// </summary>
+    /// <param name="useHardTable">
+    /// Selects the hard-side table. Default false = factory-default arcade switches,
+    /// matching the traces used for validation (0x61C3 == 0x10 at level-1 start).
+    /// </param>
+    public EnemySpeedSystem(bool useHardTable = false)
+    {
+        _speedTable = useHardTable ? SpeedHardTable : SpeedEasyTable;
+    }
 
     /// <summary>
     /// Resets the shared fractional accumulator.
@@ -76,8 +82,7 @@ public sealed class EnemySpeedSystem
     {
         int levelIndex = Math.Min(Math.Max(levelNumber, 1), BaseIndexTable.Length) - 1;
         int speedIndex = Math.Min(BaseIndexTable[levelIndex] + (lifeSecondsCapped >> 4), 15);
-        byte[] table = UseHardSpeedTable ? SpeedHardTable : SpeedEasyTable;
-        byte speed = table[speedIndex];
+        byte speed = _speedTable[speedIndex];
 
         int steps = speed >> 4;
         int fractionalAdd = (speed & 0x02) != 0 ? 0x33

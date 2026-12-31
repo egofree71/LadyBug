@@ -579,9 +579,13 @@ EnemyMovementAi
 EnemyMovementTuning
 - centralizes enemy-specific collision and gate-reversal probe offsets
 
-Level / PlayfieldCollisionResolver
+EnemyMovementSimulation
+- owns the enemy tick order and the stateful movement systems, without scene nodes
+
+EnemyPlayfield / PlayfieldCollisionResolver
 - provide semantic playfield validation without exposing gate internals to the AI
-- Level.IsGateBlockingEnemyProbe(...) bridges the precise enemy probes to the
+- depend on LevelCoordinateSystem, not on Level, so tests use the same geometry
+- EnemyPlayfield.IsGateBlockingProbe(...) bridges the precise enemy probes to the
   existing rotating-gate collision model
 ```
 
@@ -1117,7 +1121,7 @@ The largest remaining systems are:
 - score / lives / word-progress migration to session-level ownership
 - high-score persistence
 - top score / credits / final arcade HUD elements
-- automated regression scenarios for movement-sensitive behavior
+- automated regression scenarios for player movement (enemy movement is covered by tests/csharp)
 
 ## 21. Architectural Guiding Principles
 

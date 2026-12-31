@@ -67,6 +67,11 @@ Enemy direction encoding:
 08 = down
 ```
 
+These names are those of the raw arcade coordinates. The arcade vertical axis is
+mirrored relative to gameplay coordinates: on screen, raw `02` moves down and raw
+`08` moves up. The C# engine applies this mirror to base preferences and to the
+fallback order, but not yet to the gate probes; see `enemy_movement_mame_divergences.md`.
+
 Player movement analysis uses a different effective interpretation in some contexts.
 Keep separate enums in Godot.
 
@@ -270,7 +275,7 @@ EnemyNavigationGrid
 EnemyMovementAi
     Performs one one-pixel sub-step. At centers it applies preferred -> current ->
     fallback. On every sub-step it applies the precise near/far rotating-gate
-    reversal probes through Level.IsGateBlockingEnemyProbe(...).
+    reversal probes through EnemyPlayfield.IsGateBlockingProbe(...).
 
 EnemyMovementTuning
     Centralizes normal local movement probes and the separate gate-reversal
@@ -668,6 +673,15 @@ player dir 04 -> 02,01,08,04
 player dir 08 -> 04,02,01,08
 ```
 
+These are raw arcade bits. On screen the rotation is Left, Up, Right, Down:
+
+```text
+player Left  -> Up, Right, Down, Left
+player Up    -> Right, Down, Left, Up
+player Right -> Down, Left, Up, Right
+player Down  -> Left, Up, Right, Down
+```
+
 Use the player's current/effective direction, not only the currently held input.
 When the player is standing still, the arcade still keeps a current direction.
 
@@ -905,15 +919,16 @@ directions in this order:
 01, 02, 04, 08
 ```
 
-Using the Godot enemy enum:
+Using the Godot enemy enum, whose names are screen directions (raw `02` is down and
+raw `08` is up on screen):
 
 ```csharp
 private static readonly MonsterDir[] FallbackOrder =
 {
-	MonsterDir.Left,   // 01
-	MonsterDir.Up,     // 02
-	MonsterDir.Right,  // 04
-	MonsterDir.Down,   // 08
+	MonsterDir.Left,   // raw 01
+	MonsterDir.Down,   // raw 02
+	MonsterDir.Right,  // raw 04
+	MonsterDir.Up,     // raw 08
 };
 ```
 
@@ -981,7 +996,7 @@ down  -> Y+2 and Y+4
 ```
 
 On every one-pixel sub-step, including immediately after a decision-center choice,
-Godot asks `Level.IsGateBlockingEnemyProbe(...)` whether either probe is blocked
+Godot asks `EnemyPlayfield.IsGateBlockingProbe(...)` whether either probe is blocked
 by a rotating gate on the current movement axis. If so, the direction is reversed
 without re-validating the opposite direction, then the enemy advances one pixel
 back into the corridor it came from.
@@ -1512,7 +1527,7 @@ Implemented:
 - fixed-tick integer movement with one-pixel sub-steps
 - ROM-table speed ramp with one global fractional accumulator
 - decision-center preferred -> current -> fallback logic
-- local rejected-direction mask and fixed fallback order 01,02,04,08
+- local rejected-direction mask and fixed fallback order, raw 01,02,04,08 = Left, Down, Right, Up
 - static maze + dynamic gate navigation
 - B9 reload 0xB3 and odd/even thresholds 0x90/0x24
 - BFS chase override
@@ -1533,7 +1548,8 @@ Remaining approximations / open points:
 - semantic Godot gate model replaces literal local tile-code filtering
 - exact lair/release visual and low-level state transitions remain simplified
 - exact arcade vegetable duration / visual timing remains approximate
-- no automated full-project enemy regression suite
+- differences measured against MAME recordings: see `enemy_movement_mame_divergences.md`
+- automated tests cover enemy movement and timing, not the full project
 ```
 
 Recommended implementation order

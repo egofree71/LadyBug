@@ -22,26 +22,22 @@ public sealed class PlayfieldCollisionResolver
 {
     private readonly MazeGrid _mazeGrid;
     private readonly GateSystem _gateSystem;
-    private readonly Func<Vector2I, Vector2I> _arcadePixelToLogicalCell;
-    private readonly Func<Vector2I, Vector2I> _gatePivotToArcadePixel;
+    private readonly LevelCoordinateSystem _coordinateSystem;
 
     /// <summary>
     /// Creates a playfield collision resolver for one active level runtime.
     /// </summary>
     /// <param name="mazeGrid">Static maze used as the base movement layer.</param>
     /// <param name="gateSystem">Runtime rotating-gate overlay.</param>
-    /// <param name="arcadePixelToLogicalCell">Coordinate conversion supplied by the owning level.</param>
-    /// <param name="gatePivotToArcadePixel">Gate pivot conversion supplied by the owning level.</param>
+    /// <param name="coordinateSystem">Coordinate conversions shared with the owning level.</param>
     public PlayfieldCollisionResolver(
         MazeGrid mazeGrid,
         GateSystem gateSystem,
-        Func<Vector2I, Vector2I> arcadePixelToLogicalCell,
-        Func<Vector2I, Vector2I> gatePivotToArcadePixel)
+        LevelCoordinateSystem coordinateSystem)
     {
         _mazeGrid = mazeGrid ?? throw new ArgumentNullException(nameof(mazeGrid));
         _gateSystem = gateSystem ?? throw new ArgumentNullException(nameof(gateSystem));
-        _arcadePixelToLogicalCell = arcadePixelToLogicalCell ?? throw new ArgumentNullException(nameof(arcadePixelToLogicalCell));
-        _gatePivotToArcadePixel = gatePivotToArcadePixel ?? throw new ArgumentNullException(nameof(gatePivotToArcadePixel));
+        _coordinateSystem = coordinateSystem ?? throw new ArgumentNullException(nameof(coordinateSystem));
     }
 
     /// <summary>
@@ -61,7 +57,7 @@ public sealed class PlayfieldCollisionResolver
             arcadePixelPos,
             direction,
             collisionProfile.StaticCollisionLead,
-            _arcadePixelToLogicalCell);
+            _coordinateSystem.ArcadePixelToLogicalCell);
 
         if (!mazeStep.Allowed)
             return PlayfieldStepResult.BlockedByFixedWall(mazeStep);
@@ -84,7 +80,7 @@ public sealed class PlayfieldCollisionResolver
             arcadePixelPos,
             direction,
             gateContactLead,
-            _arcadePixelToLogicalCell);
+            _coordinateSystem.ArcadePixelToLogicalCell);
 
         if (gateContactStep.NextCell == gateContactStep.CurrentCell)
             return PlayfieldStepResult.AllowedStep(mazeStep);
@@ -122,7 +118,7 @@ public sealed class PlayfieldCollisionResolver
         if (direction == Vector2I.Zero)
             return false;
 
-        Vector2I currentCell = _arcadePixelToLogicalCell(arcadePixelPos);
+        Vector2I currentCell = _coordinateSystem.ArcadePixelToLogicalCell(arcadePixelPos);
         Vector2I probeStart = arcadePixelPos + collisionLead;
         Vector2I probeEnd = arcadePixelPos + direction + collisionLead;
 
@@ -170,7 +166,7 @@ public sealed class PlayfieldCollisionResolver
     {
         contactHalf = null;
 
-        Vector2I pivotArcade = _gatePivotToArcadePixel(gate.Pivot);
+        Vector2I pivotArcade = _coordinateSystem.GatePivotToArcadePixel(gate.Pivot);
 
         if (gate.LogicalState == GateLogicalState.BlocksVertical)
         {

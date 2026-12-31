@@ -80,7 +80,7 @@ public sealed class EnemyBasePreferenceSystem
         {
             MonsterEntity monster = monsters[i];
 
-            direction = RotateRight4(direction);
+            direction = NextInRotation(direction);
 
             if (!CanReceiveBasePreference(monster))
                 continue;
@@ -114,17 +114,21 @@ public sealed class EnemyBasePreferenceSystem
     }
 
     /// <summary>
-    /// Rotates one enemy direction bit through 01, 08, 04, 02, 01.
+    /// Returns the next on-screen direction: Left, Up, Right, Down, Left.
     /// </summary>
-    private static MonsterDir RotateRight4(MonsterDir dir)
+    /// <remarks>
+    /// The arcade rotates its raw bits through 01, 08, 04, 02. Its vertical axis is
+    /// mirrored, so raw 08 is up and raw 02 is down on screen.
+    /// </remarks>
+    private static MonsterDir NextInRotation(MonsterDir dir)
     {
-        int value = (int)dir;
-        int shifted = value >> 1;
-
-        if ((value & 0x01) != 0)
-            shifted |= 0x08;
-
-        return (MonsterDir)(shifted & 0x0F);
+        return dir switch
+        {
+            MonsterDir.Left => MonsterDir.Up,
+            MonsterDir.Up => MonsterDir.Right,
+            MonsterDir.Right => MonsterDir.Down,
+            _ => MonsterDir.Left
+        };
     }
 
     /// <summary>

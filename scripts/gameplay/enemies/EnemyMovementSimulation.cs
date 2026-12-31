@@ -12,7 +12,7 @@ namespace LadyBug.Gameplay.Enemies;
 /// </summary>
 public sealed class EnemyMovementSimulation
 {
-    private readonly IEnemyMovementEnvironment _environment;
+    private readonly EnemyPlayfield _playfield;
     private readonly MazeGrid _mazeGrid;
     private readonly GateSystem _gateSystem;
     private readonly int _levelNumber;
@@ -31,23 +31,34 @@ public sealed class EnemyMovementSimulation
 
     // Arcade speed chain: one global fractional accumulator, one sub-step count
     // per tick shared by all four enemies.
-    private readonly EnemySpeedSystem _speedSystem = new();
+    private readonly EnemySpeedSystem _speedSystem;
 
-    /// <summary>Creates the simulation using the current gameplay environment.</summary>
+    /// <summary>
+    /// Creates the simulation for one active playfield.
+    /// </summary>
+    /// <param name="playfield">Geometry and collision queries of the playfield.</param>
+    /// <param name="mazeGrid">Static maze used to rebuild navigation.</param>
+    /// <param name="gateSystem">Current rotating gates used to rebuild navigation.</param>
+    /// <param name="levelNumber">Visible level number used by the timing tables.</param>
+    /// <param name="useHardSpeedTable">Selects the hard-side arcade speed table.</param>
+    /// <param name="useHardChaseTable">Selects the hard-side arcade chase duration table.</param>
     public EnemyMovementSimulation(
-        IEnemyMovementEnvironment environment,
+        EnemyPlayfield playfield,
         MazeGrid mazeGrid,
         GateSystem gateSystem,
-        int levelNumber)
+        int levelNumber,
+        bool useHardSpeedTable = false,
+        bool useHardChaseTable = false)
     {
-        _environment = environment ?? throw new ArgumentNullException(nameof(environment));
+        _playfield = playfield ?? throw new ArgumentNullException(nameof(playfield));
         _mazeGrid = mazeGrid ?? throw new ArgumentNullException(nameof(mazeGrid));
         _gateSystem = gateSystem ?? throw new ArgumentNullException(nameof(gateSystem));
         _levelNumber = Math.Max(1, levelNumber);
         _navigationGrid = new EnemyNavigationGrid(mazeGrid.Width, mazeGrid.Height);
-        _movementAi = new EnemyMovementAi(environment);
+        _movementAi = new EnemyMovementAi(playfield);
         _basePreferenceSystem = new EnemyBasePreferenceSystem(_levelNumber);
-        _chaseSystem = new EnemyChaseSystem(_levelNumber);
+        _chaseSystem = new EnemyChaseSystem(_levelNumber, useHardChaseTable);
+        _speedSystem = new EnemySpeedSystem(useHardSpeedTable);
     }
 
     /// <summary>
@@ -72,7 +83,7 @@ public sealed class EnemyMovementSimulation
         Action<MonsterEntity>? afterPixelStep = null)
     {
         _navigationGrid.RebuildAllowedDirections(_mazeGrid, _gateSystem);
-        _navigationGrid.BuildBfsGuidanceFromPlayer(_environment.ArcadePixelToLogicalCell(playerArcadePixelPos));
+        _navigationGrid.BuildBfsGuidanceFromPlayer(_playfield.ArcadePixelToLogicalCell(playerArcadePixelPos));
 
         _basePreferenceSystem.PrepareBasePreferredDirections(monsters, playerCurrentDirection);
 
@@ -80,7 +91,7 @@ public sealed class EnemyMovementSimulation
         _chaseSystem.ApplyBfsOverride(
             monsters,
             _navigationGrid,
-            _environment.ArcadePixelToLogicalCell);
+            _playfield.ArcadePixelToLogicalCell);
 
         // Arcade order (0x40B1 / 0x40B4): the sub-step count is computed once per
         // tick from the global accumulator, then each enemy runs ALL of its

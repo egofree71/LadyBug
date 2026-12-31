@@ -57,14 +57,8 @@ public sealed class EnemyChaseSystem
         26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40
     };
 
-    /// <summary>
-    /// Selects the hard-difficulty chase duration table (arcade DIP hard side).
-    /// </summary>
-    /// <remarks>
-    /// Default false = factory-default arcade switches, matching every runtime
-    /// trace used for validation.
-    /// </remarks>
-    public static bool UseHardChaseTable { get; set; }
+    // Chase duration table selected by the arcade difficulty switch.
+    private readonly byte[] _durationTable;
 
     // Visible level number used by the activation-window tables.
     private readonly int _levelNumber;
@@ -85,8 +79,13 @@ public sealed class EnemyChaseSystem
     /// Creates a chase timer system for the current visible level number.
     /// </summary>
     /// <param name="levelNumber">Current level number, used by the activation tables.</param>
-    public EnemyChaseSystem(int levelNumber)
+    /// <param name="useHardTable">
+    /// Selects the hard-side duration table. Default false = factory-default arcade
+    /// switches, matching every runtime trace used for validation.
+    /// </param>
+    public EnemyChaseSystem(int levelNumber, bool useHardTable = false)
     {
+        _durationTable = useHardTable ? ChaseDurationHardTable : ChaseDurationEasyTable;
         _levelNumber = Math.Max(1, levelNumber);
     }
 
@@ -225,8 +224,7 @@ public sealed class EnemyChaseSystem
     /// </remarks>
     private int GetCurrentChaseDuration()
     {
-        byte[] table = UseHardChaseTable ? ChaseDurationHardTable : ChaseDurationEasyTable;
-        int index = Math.Min(LifeSecondsCapped >> 3, table.Length - 1);
-        return table[index];
+        int index = Math.Min(LifeSecondsCapped >> 3, _durationTable.Length - 1);
+        return _durationTable[index];
     }
 }

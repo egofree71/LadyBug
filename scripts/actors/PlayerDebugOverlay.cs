@@ -18,7 +18,6 @@ namespace LadyBug.Actors;
 internal partial class PlayerDebugOverlay : Node2D
 {
     private const int OverlayZIndex = 4096;
-    private const int OriginalDebugYMirror = 0xDD;
 
     private bool _drawAnchor;
     private bool _drawCoordinates;
@@ -104,7 +103,7 @@ internal partial class PlayerDebugOverlay : Node2D
     private static string FormatDebugCoordinates(Vector2I arcadePixelPos)
     {
         int originalX = arcadePixelPos.X;
-        int originalY = OriginalDebugYMirror - arcadePixelPos.Y;
+        int originalY = LevelCoordinateSystem.MirrorOriginalScreenY(arcadePixelPos.Y);
         return $"X={originalX:X2} Y={originalY:X2}";
     }
 }

@@ -18,8 +18,6 @@ internal sealed class PlayerMovementDebugTrace
     // that follows the return.
     private static readonly bool Enabled = false;
 
-    private const int MameYMirror = 0xDD;
-
     private int _tickIndex;
     private string _path = string.Empty;
     private string _notes = string.Empty;
@@ -139,6 +137,6 @@ internal sealed class PlayerMovementDebugTrace
 
     private static int ToMameY(int godotArcadeY)
     {
-        return MameYMirror - godotArcadeY;
+        return LevelCoordinateSystem.MirrorOriginalScreenY(godotArcadeY);
     }
 }

@@ -9,24 +9,26 @@ namespace LadyBug.Gameplay.Enemies;
 public sealed class EnemyMovementAi
 {
     // Candidate order used when the preferred/current directions are rejected at a decision center.
+    // Arcade raw order 01, 02, 04, 08; raw 02 is down and raw 08 is up on screen
+    // because the arcade vertical axis is mirrored.
     private static readonly MonsterDir[] FallbackOrder =
     {
         MonsterDir.Left,
-        MonsterDir.Up,
+        MonsterDir.Down,
         MonsterDir.Right,
-        MonsterDir.Down
+        MonsterDir.Up
     };
 
-    // Environment used for gameplay coordinate conversion and collision checks.
-    private readonly IEnemyMovementEnvironment _environment;
+    // Playfield used for gameplay coordinate conversion and collision checks.
+    private readonly EnemyPlayfield _playfield;
 
     /// <summary>
-    /// Creates the movement AI using an environment for coordinate and collision checks.
+    /// Creates the movement AI using a playfield for coordinate and collision checks.
     /// </summary>
-    /// <param name="environment">Environment providing maze/gate movement evaluation.</param>
-    public EnemyMovementAi(IEnemyMovementEnvironment environment)
+    /// <param name="playfield">Playfield providing maze/gate movement evaluation.</param>
+    public EnemyMovementAi(EnemyPlayfield playfield)
     {
-        _environment = environment;
+        _playfield = playfield;
     }
 
     /// <summary>
@@ -44,7 +46,7 @@ public sealed class EnemyMovementAi
         EnemyNavigationGrid navigationGrid)
     {
         Vector2I beforePos = monster.ArcadePixelPos;
-        Vector2I cell = _environment.ArcadePixelToLogicalCell(beforePos);
+        Vector2I cell = _playfield.ArcadePixelToLogicalCell(beforePos);
         MonsterDir currentDirBefore = monster.Direction;
         MonsterDir preferredDir = monster.PreferredDirection;
         MonsterDir bfsDir = navigationGrid.GetBfsDirection(cell);
@@ -308,7 +310,7 @@ public sealed class EnemyMovementAi
         if (dir == MonsterDir.None)
             return false;
 
-        Vector2I cell = _environment.ArcadePixelToLogicalCell(monster.ArcadePixelPos);
+        Vector2I cell = _playfield.ArcadePixelToLogicalCell(monster.ArcadePixelPos);
         if (!navigationGrid.IsDirectionAllowed(cell, dir))
             return false;
 
@@ -332,8 +334,8 @@ public sealed class EnemyMovementAi
         (Vector2I near, Vector2I far) = EnemyMovementTuning.GetGateReversalProbes(dir);
         Vector2I direction = dir.ToVector();
 
-        return _environment.IsGateBlockingEnemyProbe(arcadePixelPos, direction, near)
-            || _environment.IsGateBlockingEnemyProbe(arcadePixelPos, direction, far);
+        return _playfield.IsGateBlockingProbe(arcadePixelPos, direction, near)
+            || _playfield.IsGateBlockingProbe(arcadePixelPos, direction, far);
     }
 
     /// <summary>
@@ -341,7 +343,7 @@ public sealed class EnemyMovementAi
     /// </summary>
     private PlayfieldStepResult EvaluateStep(MonsterEntity monster, MonsterDir dir)
     {
-        return _environment.EvaluateArcadePixelStepWithGates(
+        return _playfield.EvaluateStep(
             monster.ArcadePixelPos,
             dir.ToVector(),
             EnemyMovementTuning.GetCollisionProfile(dir));

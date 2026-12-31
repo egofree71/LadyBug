@@ -20,8 +20,11 @@ public sealed class EnemyRuntime
     // Parent node that contains all runtime-created enemy view nodes.
     private readonly Node2D _root;
 
-    // Owning level, used as the source of coordinate conversion and collision helpers.
+    // Owning level, used by the enemy views for scene placement.
     private readonly Level _level;
+
+    // Scene-independent geometry shared with the movement simulation.
+    private readonly EnemyPlayfield _playfield;
 
     // Visible level number used for slot-specific enemy sprite selection.
     private readonly int _levelNumber;
@@ -44,21 +47,24 @@ public sealed class EnemyRuntime
     /// Creates the runtime enemy system and its four enemy view nodes.
     /// </summary>
     /// <param name="root">Scene parent used for enemy views.</param>
-    /// <param name="level">Owning level.</param>
+    /// <param name="level">Owning level, used by the enemy views.</param>
+    /// <param name="playfield">Geometry and collision queries used by enemy movement.</param>
     /// <param name="mazeGrid">Static logical maze.</param>
     /// <param name="gateSystem">Current rotating-gate system.</param>
     /// <param name="levelNumber">Current level number used by graphics and chase timing.</param>
     public EnemyRuntime(
         Node2D root,
         Level level,
+        EnemyPlayfield playfield,
         MazeGrid mazeGrid,
         GateSystem gateSystem,
         int levelNumber)
     {
         _root = root ?? throw new ArgumentNullException(nameof(root));
         _level = level ?? throw new ArgumentNullException(nameof(level));
+        _playfield = playfield ?? throw new ArgumentNullException(nameof(playfield));
         _levelNumber = Math.Max(1, levelNumber);
-        _movementSimulation = new EnemyMovementSimulation(_level, mazeGrid, gateSystem, _levelNumber);
+        _movementSimulation = new EnemyMovementSimulation(playfield, mazeGrid, gateSystem, _levelNumber);
 
         CreateSlotsAndViews();
         UpdateWaitingLairVisibility();
@@ -295,7 +301,7 @@ public sealed class EnemyRuntime
         if (!EnemyMovementTuning.IsDecisionCenter(monster.ArcadePixelPos))
             return;
 
-        Vector2I cell = _level.ArcadePixelToLogicalCell(monster.ArcadePixelPos);
+        Vector2I cell = _playfield.ArcadePixelToLogicalCell(monster.ArcadePixelPos);
 
         if (!tryConsumeSkullAt(cell))
             return;

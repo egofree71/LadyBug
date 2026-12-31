@@ -32,7 +32,7 @@ using LadyBug.Gameplay.Scoring;
 /// </para>
 /// </remarks>
 [Tool]
-public partial class Level : Node2D, IEnemyMovementEnvironment
+public partial class Level : Node2D
 {
     [Export(PropertyHint.Range, "1,999,1")]
     private int _levelNumber = 1;
@@ -119,13 +119,10 @@ public partial class Level : Node2D, IEnemyMovementEnvironment
 
     // --- Coordinate System --------------------------------------------------
 
-    private const int CellSizeArcade = 16;
     private const int RenderScale = 4;
-    private static readonly Vector2I GameplayAnchorArcade = new(8, 7);
 
     // Central conversion helper between logical cells, arcade pixels, and Godot scene space.
-    private readonly LevelCoordinateSystem _coordinateSystem =
-        new(CellSizeArcade, RenderScale, GameplayAnchorArcade);
+    private readonly LevelCoordinateSystem _coordinateSystem = new(RenderScale);
 
     // --- Scene References ---------------------------------------------------
 
@@ -435,8 +432,7 @@ public partial class Level : Node2D, IEnemyMovementEnvironment
         _playfieldCollisionResolver = new PlayfieldCollisionResolver(
             _mazeGrid,
             _gateRuntime.GateSystem,
-            ArcadePixelToLogicalCell,
-            GatePivotToArcadePixel);
+            _coordinateSystem);
 
         _collectibleField.Clear();
 
@@ -459,6 +455,7 @@ public partial class Level : Node2D, IEnemyMovementEnvironment
         _enemyRuntime = new EnemyRuntime(
             _enemiesRoot,
             this,
+            new EnemyPlayfield(_playfieldCollisionResolver, _coordinateSystem),
             _mazeGrid,
             _gateRuntime.GateSystem,
             _levelNumber);
@@ -1406,32 +1403,6 @@ public partial class Level : Node2D, IEnemyMovementEnvironment
             collisionProfile);
     }
 
-    /// <summary>
-    /// Returns whether a rotating-gate arm blocks the given movement axis at one probe offset.
-    /// </summary>
-    /// <param name="arcadePixelPos">Enemy gameplay position in arcade pixels.</param>
-    /// <param name="direction">Attempted one-pixel movement direction.</param>
-    /// <param name="probeLead">Probe offset relative to the enemy position.</param>
-    /// <remarks>
-    /// Used by the enemy gate-reversal rule (arcade routine 0x4189). Only a
-    /// gate block matters here; fixed walls at the probed pixel are ignored
-    /// because the resolver reports a gate contact with priority.
-    /// </remarks>
-    public bool IsGateBlockingEnemyProbe(
-        Vector2I arcadePixelPos,
-        Vector2I direction,
-        Vector2I probeLead)
-    {
-        // Static-wall lead stays at the plain one-pixel step so a wall probe at
-        // the arcade gate offsets cannot short-circuit the gate detection.
-        PlayfieldStepResult step = _playfieldCollisionResolver.EvaluateArcadePixelStep(
-            arcadePixelPos,
-            direction,
-            new PlayfieldCollisionProfile(Vector2I.Zero, probeLead));
-
-        return step.Kind == PlayfieldStepKind.BlockedByGate;
-    }
-
     // --- Coordinate Conversion ---------------------------------------------
 
     /// <summary>
@@ -1448,14 +1419,6 @@ public partial class Level : Node2D, IEnemyMovementEnvironment
     public Vector2I ArcadePixelToLogicalCell(Vector2I arcadePixel)
     {
         return _coordinateSystem.ArcadePixelToLogicalCell(arcadePixel);
-    }
-
-    /// <summary>
-    /// Converts one logical gate pivot into an arcade-pixel pivot position.
-    /// </summary>
-    public Vector2I GatePivotToArcadePixel(Vector2I pivot)
-    {
-        return _coordinateSystem.GatePivotToArcadePixel(pivot);
     }
 
     /// <summary>
