@@ -278,9 +278,9 @@ TitleScreen (Node2D)
 - the start prompt pulses between white and light gray rather than blinking by transparency
 - the prompt ladybug is positioned in the free space to the left of the prompt text so it is not clipped by the screen edge
 - emits StartRequested when a normal key or joypad button is pressed
-- deliberately ignores Escape, F1, F2, and F12 as start inputs
+- deliberately ignores Escape, F1, F2, F3, and F12 as start inputs
 - Escape is reserved for quitting the desktop game
-- F1, F2, and F12 remain reserved for gameplay debug shortcuts
+- F1, F2, F3, and F12 remain reserved for gameplay debug shortcuts
 - does not touch gameplay state, enemy AI, score state, lives, or session data
 
 ### 3.2 Level scene
@@ -1728,7 +1728,7 @@ Current behavior:
 - The GAME OVER text uses the bundled Press Start 2P font; the current local tuning uses font size 28.
 - After the measured arcade-style delay, Level emits GameOverFinished and Main returns to the title screen.
 - Escape is reserved for quitting the desktop game and is ignored by the title screen start-input handler.
-- F1, F2, and F12 are reserved for Level debug shortcuts and are ignored by the title screen start-input handler.
+- F1, F2, F3, and F12 are reserved for Level debug shortcuts and are ignored by the title screen start-input handler.
 
 ## 20. What Is Currently Working
 
@@ -1739,7 +1739,7 @@ The following is already implemented and functional:
 - the title screen starts a fresh Level scene on normal key / joypad button input
 - Escape quits the game from any screen
 - Escape does not start the game from the title screen
-- F1, F2, and F12 do not start the game from the title screen
+- F1, F2, F3, and F12 do not start the game from the title screen
 - player movement works with keyboard arrow keys
 - player movement works with gamepad D-pad and left analog stick
 - Level scene is instantiated from Main

@@ -16,17 +16,7 @@ public enum MonsterRuntimeState
     WaitingInLair,
 
     /// <summary>
-    /// Reserved state for a future explicit lair-exit animation or scripted path.
-    /// </summary>
-    ExitingLair,
-
-    /// <summary>
     /// Enemy is moving in the maze and can collide with the player.
     /// </summary>
-    InMaze,
-
-    /// <summary>
-    /// Reserved state for a future vegetable-freeze implementation.
-    /// </summary>
-    FrozenInMaze
+    InMaze
 }

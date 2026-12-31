@@ -296,6 +296,7 @@ public partial class TitleScreen : Node2D
             return keyEvent.Keycode != Key.Escape &&
                    keyEvent.Keycode != Key.F1 &&
                    keyEvent.Keycode != Key.F2 &&
+                   keyEvent.Keycode != Key.F3 &&
                    keyEvent.Keycode != Key.F12;
         }
 

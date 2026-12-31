@@ -222,9 +222,7 @@ public enum MonsterRuntimeState
 {
 	EmptyOrDead,
 	WaitingInLair,
-	ExitingLair,
 	InMaze,
-	FrozenInMaze,
 }
 
 public sealed class MonsterEntity
