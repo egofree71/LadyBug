@@ -11,7 +11,7 @@ namespace LadyBug.Tests;
 /// </summary>
 /// <remarks>
 /// Arcade order inside one tick: enemies move before the player, so an enemy tick
-/// reads the player from the previous sample.
+/// reads the player and the gates from the previous sample.
 /// </remarks>
 public sealed class MameReplayTests
 {
@@ -24,18 +24,20 @@ public sealed class MameReplayTests
     public void MazeAndGateTopologyMatchesTheArcadeNavigationMap()
     {
         foreach (MameRecording recording in MameRecording.All)
-            foreach (MameSample sample in recording.Samples)
+            foreach ((MameSample previous, MameSample current) in recording.GameplayTicks())
             {
-                EnemyNavigationGrid navigation = sample.CreateBoard().Navigation;
+                EnemyNavigationGrid navigation = previous.CreateBoard().Navigation;
                 foreach (Vector2I cell in Cells())
-                    Assert.True(sample.Allowed[cell.X, cell.Y] == navigation.GetCell(cell).AllowedDirections,
-                        $"{recording.Name} sample {sample.Index} cell {cell}");
+                    Assert.True(current.Allowed[cell.X, cell.Y] == navigation.GetCell(cell).AllowedDirections,
+                        $"{recording.Name} sample {current.Index} cell {cell}");
             }
     }
 
     [Fact]
     public void GameplayPausesLastAsLongAsThePickupPopup()
     {
+        int pauseCount = 0;
+
         foreach (MameRecording recording in MameRecording.All)
         {
             // Consecutive paused samples share the same index once their rank is removed.
@@ -44,13 +46,15 @@ public sealed class MameReplayTests
                 .GroupBy(item => item.sample.Index - item.rank, item => item.sample)
                 .Select(pause => pause.ToArray()).ToArray();
 
-            Assert.NotEmpty(pauses);
+            pauseCount += pauses.Length;
             foreach (MameSample[] pause in pauses)
             {
                 Assert.Equal(CollectiblePickupPopupState.DurationTicks, pause.Length);
                 Assert.All(pause, sample => Assert.Equal(pause[0].Enemies, sample.Enemies));
             }
         }
+
+        Assert.Equal(2, pauseCount);
     }
 
     [Fact]
@@ -61,7 +65,7 @@ public sealed class MameReplayTests
         foreach (MameRecording recording in MameRecording.All)
             foreach ((MameSample previous, MameSample current) in recording.GameplayTicks())
             {
-                TestBoard board = current.CreateBoard();
+                TestBoard board = previous.CreateBoard();
                 var movement = new EnemyMovementAi(board.Playfield);
 
                 for (int slot = 0; slot < current.Enemies.Length; slot++)
@@ -70,23 +74,14 @@ public sealed class MameReplayTests
                     if (!previous.Enemies[slot].Active || !expected.Active)
                         continue;
 
-                    // The recorder samples once per frame. In random mode the value read
-                    // by the arcade may be the one visible just before or just after.
-                    MonsterDir[] candidates = IsDeterministic(current)
-                        ? new[] { current.Preferred[slot] }
-                        : new[] { current.Preferred[slot], previous.Preferred[slot] };
+                    MonsterEntity enemy = previous.CreateEnemies()[slot];
+                    enemy.PreferredDirection = current.Preferred[slot];
+                    movement.UpdateMonsterOnePixel(enemy, board.Navigation);
 
-                    EnemyObservation[] results = candidates.Select(preferred =>
-                    {
-                        MonsterEntity enemy = previous.CreateEnemies()[slot];
-                        enemy.PreferredDirection = preferred;
-                        movement.UpdateMonsterOnePixel(enemy, board.Navigation);
-                        return new EnemyObservation(true, enemy.ArcadePixelPos, enemy.Direction);
-                    }).ToArray();
-
-                    if (!results.Contains(expected))
+                    EnemyObservation actual = new(true, enemy.ArcadePixelPos, enemy.Direction);
+                    if (actual != expected)
                         divergences.Add($"{recording.Name} sample {current.Index} slot {slot}: " +
-                            $"from {Text(previous.Enemies[slot])}, arcade {Text(expected)}, C# {Text(results[0])}");
+                            $"from {Text(previous.Enemies[slot])}, arcade {Text(expected)}, C# {Text(actual)}");
                 }
             }
 
@@ -141,7 +136,7 @@ public sealed class MameReplayTests
         {
             int maps = 0, differentMaps = 0, differentCells = 0;
 
-            foreach (MameSample sample in recording.Samples)
+            foreach ((MameSample previous, MameSample sample) in recording.GameplayTicks())
             {
                 // About half of the frames are sampled while the arcade is still
                 // rebuilding the map; those have unwritten cells.
@@ -150,7 +145,7 @@ public sealed class MameReplayTests
 
                 // The arcade marks the player's cell with a value that is no direction.
                 Vector2I origin = Assert.Single(Cells(), cell => !IsSingleDirection(Guidance(cell)));
-                EnemyNavigationGrid navigation = sample.CreateBoard().Navigation;
+                EnemyNavigationGrid navigation = previous.CreateBoard().Navigation;
                 navigation.BuildBfsGuidanceFromPlayer(origin);
                 Dictionary<Vector2I, int> distances = DistancesFrom(origin, navigation);
 
@@ -225,7 +220,7 @@ public sealed class MameReplayTests
                     divergences.Add($"{recording.Name} from sample {window[0].Index}: {divergence}");
             }
 
-        Assert.Equal(5, windows);
+        Assert.Equal(7, windows);
         DivergenceBaseline.Verify("free-running windows", divergences);
     }
 
@@ -244,7 +239,7 @@ public sealed class MameReplayTests
             foreach (MonsterEntity enemy in enemies)
                 enemy.MovementActive |= current.Enemies[enemy.Id].Active;
 
-            composition.AdvanceOneTick(current.CreateBoard(), enemies,
+            composition.AdvanceOneTick(previous.CreateBoard(), enemies,
                 previous.PlayerPosition, previous.PlayerDirection,
                 updateChaseTimers: () =>
                 {

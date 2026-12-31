@@ -16,13 +16,14 @@ namespace LadyBug.Gameplay.Enemies;
 /// </remarks>
 public sealed class EnemyNavigationGrid
 {
-    // Fixed scan order used by allowed-direction rebuild and BFS propagation.
+    // Neighbor order used by BFS propagation: arcade raw bits 08, 04, 02, 01, on a
+    // mirrored vertical axis. It decides between equally short paths.
     private static readonly MonsterDir[] DirectionOrder =
     {
-        MonsterDir.Left,
         MonsterDir.Up,
         MonsterDir.Right,
-        MonsterDir.Down
+        MonsterDir.Down,
+        MonsterDir.Left
     };
 
     // Mutable logical cells containing current allowed directions and BFS guidance.
@@ -115,6 +116,7 @@ public sealed class EnemyNavigationGrid
             {
                 Vector2I cell = new(x, y);
                 MonsterDir allowed = MonsterDir.None;
+                MonsterDir staticExits = MonsterDir.None;
 
                 foreach (MonsterDir dir in DirectionOrder)
                 {
@@ -123,6 +125,8 @@ public sealed class EnemyNavigationGrid
                     if (!mazeGrid.CanMove(cell, vector))
                         continue;
 
+                    staticExits |= dir;
+
                     if (IsBlockedByGateBoundary(cell, dir, gateSystem))
                         continue;
 
@@ -130,6 +134,9 @@ public sealed class EnemyNavigationGrid
                 }
 
                 _cells[x, y].AllowedDirections = allowed;
+                _cells[x, y].IsStraightCorridor =
+                    staticExits == (MonsterDir.Left | MonsterDir.Right) ||
+                    staticExits == (MonsterDir.Up | MonsterDir.Down);
                 _cells[x, y].BfsDirection = MonsterDir.None;
             }
         }
@@ -142,6 +149,8 @@ public sealed class EnemyNavigationGrid
     /// <remarks>
     /// Each reached cell receives the direction an enemy should take from that cell
     /// to move one step closer to the player through the current maze/gate topology.
+    /// Like the arcade, each distance layer is expanded from its last discovered cell
+    /// to its first, which selects one path when several are equally short.
     /// </remarks>
     public void BuildBfsGuidanceFromPlayer(Vector2I playerCell)
     {
@@ -149,32 +158,37 @@ public sealed class EnemyNavigationGrid
             return;
 
         bool[,] visited = new bool[Width, Height];
-        Queue<Vector2I> queue = new();
-
+        List<Vector2I> layer = new() { playerCell };
         visited[playerCell.X, playerCell.Y] = true;
-        queue.Enqueue(playerCell);
 
-        while (queue.Count > 0)
+        while (layer.Count > 0)
         {
-            Vector2I current = queue.Dequeue();
+            List<Vector2I> nextLayer = new();
 
-            foreach (MonsterDir dir in DirectionOrder)
+            for (int i = layer.Count - 1; i >= 0; i--)
             {
-                if (!IsDirectionAllowed(current, dir))
-                    continue;
+                Vector2I current = layer[i];
 
-                Vector2I next = current + dir.ToVector();
-                if (!IsInside(next) || visited[next.X, next.Y])
-                    continue;
+                foreach (MonsterDir dir in DirectionOrder)
+                {
+                    if (!IsDirectionAllowed(current, dir))
+                        continue;
 
-                MonsterDir returnDir = dir.Opposite();
-                if (!IsDirectionAllowed(next, returnDir))
-                    continue;
+                    Vector2I next = current + dir.ToVector();
+                    if (!IsInside(next) || visited[next.X, next.Y])
+                        continue;
 
-                visited[next.X, next.Y] = true;
-                GetCell(next).BfsDirection = returnDir;
-                queue.Enqueue(next);
+                    MonsterDir returnDir = dir.Opposite();
+                    if (!IsDirectionAllowed(next, returnDir))
+                        continue;
+
+                    visited[next.X, next.Y] = true;
+                    GetCell(next).BfsDirection = returnDir;
+                    nextLayer.Add(next);
+                }
             }
+
+            layer = nextLayer;
         }
     }
 

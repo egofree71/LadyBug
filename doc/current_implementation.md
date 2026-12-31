@@ -1259,9 +1259,9 @@ both the navigation grid and the local playfield resolver.
 
 On every sub-step, including immediately after a decision-center choice,
 `EnemyMovementAi` also evaluates the precise rotating-gate reversal probes. The
-near/far offsets are Left (-1/-3), Up (-1/-7), Right (+2/+8), Down (+2/+4) on the
-movement axis. `EnemyPlayfield.IsGateBlockingProbe(...)` reports only a semantic gate
-block, avoiding the earlier broad gate/boundary reversal rule.
+near/far offsets are Left (-1/-3), Up (-2/-4), Right (+2/+8), Down (+1/+7) on the
+movement axis. `EnemyPlayfield.IsTurningGateArmAt(...)` reports only the diagonal arm of
+a gate being turned; a gate at rest never reverses an enemy.
 
 **EnemyBasePreferenceSystem** prepares non-chase preferred directions continuously
 before chase/BFS overrides. Its B9-like counter starts at `0xB3`, decrements once
@@ -1300,7 +1300,7 @@ Current implemented behavior:
 - active enemies move through one or more one-pixel sub-steps per fixed tick
 - the speed is selected from arcade ROM tables by level and elapsed time in the current life, with one global fractional accumulator shared by all enemies
 - the default speed table ranges from 1.0 to about 1.8 pixels per tick; the optional hard table reaches 2.0
-- enemies make direction choices at decision centers
+- enemies make direction choices at decision centers, except in straight corridor cells without an adjacent gate
 - at decision centers, the preferred direction is validated before movement
 - if the preferred direction is rejected, the current direction is tested before fallback
 - preferred/current-direction rejection feeds a local `61C1`-like rejected-direction mask
@@ -1308,9 +1308,9 @@ Current implemented behavior:
 - fallback candidates are validated through both the enemy navigation grid and the local playfield / gate probe
 - apparent center reversals can be normal fallback results after rejection, not forced-reversal events
 - outside decision centers, preferred direction and fallback are ignored and the enemy normally keeps its current direction
-- precise near/far gate probes can force an immediate reversal on any sub-step when a rotating-gate arm blocks the movement axis
+- precise near/far gate probes can force an immediate reversal on any sub-step when they meet the diagonal arm of a gate being turned
 - normal local movement probes use simulator-derived directional offsets: left = X-1,Y; up = X,Y-7; right = X+8,Y; down = X,Y+2
-- gate-reversal probes use the arcade offsets left X-1/X-3, up Y-1/Y-7, right X+2/X+8, down Y+2/Y+4
+- gate-reversal probes use the arcade offsets in gameplay coordinates: left X-1/X-3, up Y-2/Y-4, right X+2/X+8, down Y+1/Y+7
 - enemy directions use a separate MonsterDir enum: Left=0x01, Up=0x02, Right=0x04, Down=0x08
 - navigation considers the static maze and current rotating-gate states
 - base preferred directions are recalculated continuously before chase/BFS override

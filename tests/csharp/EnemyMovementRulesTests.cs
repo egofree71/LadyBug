@@ -11,35 +11,84 @@ namespace LadyBug.Tests;
 /// </summary>
 public sealed class EnemyMovementRulesTests
 {
-    private const int GateX = 2 * LevelCoordinateSystem.CellSizeArcade;
+    // Pivot (32,32) of the single gate used by the tests below.
+    private static readonly Vector2I GatePivot = new(2, 2);
 
+    /// <summary>
+    /// A turning gate sends back an enemy that probes its diagonal arm. The next tick
+    /// is too late: the gate is at rest and the enemy keeps going.
+    /// </summary>
+    /// <remarks>
+    /// Recording 20261231_182227_001 confirms the reversal of an enemy moving right
+    /// and the late pass of an enemy moving left. The other cases follow from the
+    /// documented probes and the shape of the diagonals.
+    /// </remarks>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void GateSwingingInFrontOfAnEnemySendsItBack(bool gateSwings)
+    // First and last pixels of each approach where a probe meets the arm.
+    [InlineData(15, 38, MonsterDir.Right, true, false)]
+    [InlineData(16, 38, MonsterDir.Right, true, true)]
+    [InlineData(29, 38, MonsterDir.Right, true, true)]
+    [InlineData(30, 38, MonsterDir.Right, true, false)]
+    [InlineData(51, 38, MonsterDir.Left, false, false)]
+    [InlineData(50, 38, MonsterDir.Left, false, true)]
+    [InlineData(41, 38, MonsterDir.Left, false, true)]
+    [InlineData(39, 38, MonsterDir.Left, false, false)]
+    [InlineData(24, 13, MonsterDir.Down, false, false)]
+    [InlineData(24, 14, MonsterDir.Down, false, true)]
+    [InlineData(24, 27, MonsterDir.Down, false, true)]
+    [InlineData(24, 28, MonsterDir.Down, false, false)]
+    [InlineData(24, 49, MonsterDir.Up, true, false)]
+    [InlineData(24, 48, MonsterDir.Up, true, true)]
+    [InlineData(24, 39, MonsterDir.Up, true, true)]
+    [InlineData(24, 37, MonsterDir.Up, true, false)]
+    // Same positions, arm in the other corners.
+    [InlineData(19, 38, MonsterDir.Right, false, false)]
+    [InlineData(49, 38, MonsterDir.Left, true, false)]
+    [InlineData(24, 17, MonsterDir.Down, true, false)]
+    [InlineData(24, 45, MonsterDir.Up, false, false)]
+    public void OnlyTheArmOfATurningGateSendsAnEnemyBack(
+        int x, int y, MonsterDir direction, bool slash, bool expectReversal)
     {
-        // Open 4x4 board with one gate that initially lets horizontal movement through.
-        var gate = new RotatingGateRuntimeState(0, new Vector2I(2, 1), GateLogicalState.BlocksVertical);
+        // The gate starts open for the enemy and turns to block it.
+        bool horizontal = direction is MonsterDir.Left or MonsterDir.Right;
+        var gate = new RotatingGateRuntimeState(0, GatePivot,
+            horizontal ? GateLogicalState.BlocksVertical : GateLogicalState.BlocksHorizontal);
         var board = new TestBoard(new MazeGrid(4, 4), new[] { gate });
-        var movement = new EnemyMovementAi(board.Playfield);
-        MonsterEntity enemy = CreateEnemy(0, new Vector2I(GateX - 7, 22), MonsterDir.Right);
-
-        movement.UpdateMonsterOnePixel(enemy, board.Navigation);
-        if (gateSwings)
+        GateContactHalf half = (horizontal, slash) switch
         {
-            Assert.True(board.Gates.TryPush(gate.Id, Vector2I.Down, GateContactHalf.Left));
+            (true, true) => GateContactHalf.Right,
+            (true, false) => GateContactHalf.Left,
+            (false, true) => GateContactHalf.Top,
+            _ => GateContactHalf.Bottom
+        };
+
+        // Level order: the player pushes last, gates advance first on each new tick.
+        Assert.True(board.Gates.TryPush(gate.Id, horizontal ? Vector2I.Up : Vector2I.Right, half));
+        Assert.Equal(expectReversal ? direction.Opposite() : direction, DirectionAfterOneTick());
+        Assert.Equal(direction, DirectionAfterOneTick());
+
+        MonsterDir DirectionAfterOneTick()
+        {
+            board.Gates.AdvanceOneTick();
             board.RebuildNavigation();
+            MonsterEntity enemy = CreateEnemy(0, new Vector2I(x, y), direction);
+            new EnemyMovementAi(board.Playfield).UpdateMonsterOnePixel(enemy, board.Navigation);
+            return enemy.Direction;
         }
+    }
 
-        int furthestX = enemy.ArcadePixelPos.X;
-        for (int i = 0; i < 10; i++)
-        {
-            movement.UpdateMonsterOnePixel(enemy, board.Navigation);
-            furthestX = Math.Max(furthestX, enemy.ArcadePixelPos.X);
-        }
+    /// <summary>
+    /// Pins the enemy anchor: the recordings are converted with the production
+    /// constants, so they cannot detect a shift applied to the whole frame.
+    /// </summary>
+    [Fact]
+    public void LairPositionMatchesTheArcade()
+    {
+        Vector2I lair = Mame.ArcadeFrame.EnemyPosition(0x58, 0x86);
 
-        Assert.Equal(gateSwings ? MonsterDir.Left : MonsterDir.Right, enemy.Direction);
-        Assert.Equal(gateSwings, furthestX < GateX);
+        Assert.Equal(new Vector2I(88, 86), lair);
+        Assert.Equal(lair, EnemyMovementTuning.LairArcadePixelPos);
+        Assert.True(EnemyMovementTuning.IsDecisionCenter(lair));
     }
 
     [Fact]

@@ -15,6 +15,15 @@ public sealed class EnemyNavigationCell
     public MonsterDir AllowedDirections { get; set; }
 
     /// <summary>
+    /// Gets or sets whether the static walls leave only two opposite exits.
+    /// </summary>
+    /// <remarks>
+    /// Enemies take no decision in such a cell. Gates are ignored here: a cell next
+    /// to a gate stays a decision cell even while the gate closes its side exit.
+    /// </remarks>
+    public bool IsStraightCorridor { get; set; }
+
+    /// <summary>
     /// Gets or sets the BFS guidance direction that leads from this cell toward Lady Bug.
     /// </summary>
     /// <remarks>

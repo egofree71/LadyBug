@@ -3,24 +3,10 @@
 # The replay tests fail when a line is missing or no longer observed.
 
 [one-pixel decisions]
-# Gate reversal triggered although the arcade enemy keeps going.
-20261230_221846_001 sample 64 slot 0: from (103,70) Right, arcade (104,70) Right, C# (102,70) Left
-20261230_221846_001 sample 128 slot 0: from (103,70) Right, arcade (104,70) Right, C# (102,70) Left
-20261230_221846_001 sample 160 slot 0: from (103,70) Right, arcade (104,70) Right, C# (102,70) Left
-20261230_221846_001 sample 256 slot 0: from (103,102) Right, arcade (104,102) Right, C# (102,102) Left
-20261230_221904_002 sample 36 slot 1: from (135,166) Right, arcade (136,166) Right, C# (134,166) Left
-20261230_221904_002 sample 150 slot 0: from (55,134) Right, arcade (56,134) Right, C# (54,134) Left
-20261230_221904_002 sample 182 slot 0: from (55,134) Right, arcade (56,134) Right, C# (54,134) Left
-20261230_221904_002 sample 213 slot 0: from (40,120) Up, arcade (40,119) Up, C# (40,121) Down
-20261230_221904_002 sample 214 slot 0: from (40,119) Up, arcade (40,118) Up, C# (40,120) Down
-20261230_221904_002 sample 245 slot 0: from (40,120) Up, arcade (40,119) Up, C# (40,121) Down
-20261230_221904_002 sample 246 slot 0: from (40,119) Up, arcade (40,118) Up, C# (40,120) Down
-20261230_221904_002 sample 593 slot 1: from (168,56) Up, arcade (168,55) Up, C# (168,57) Down
-20261230_221904_002 sample 594 slot 1: from (168,55) Up, arcade (168,54) Up, C# (168,56) Down
+
+[deterministic preferences]
 
 [chase guidance ties]
-20261230_221846_001: 192 of 192 maps, 1197 cells
-20261230_221904_002: 385 of 385 maps, 2107 cells
 
 [chase schedule]
 20261230_221846_001 second 14: arcade 0,0,0,0, C# 0,2,0,0
@@ -32,8 +18,11 @@
 20261230_221904_002 second 39: arcade 0,0,3,0, C# 3,0,0,0
 20261230_221904_002 second 40: arcade 0,0,2,0, C# 2,0,0,0
 20261230_221904_002 second 41: arcade 0,0,1,0, C# 1,0,0,0
+20261231_182227_001 second 58: arcade 0,0,0,1, C# 0,0,1,0
+20261231_182227_001 second 61: arcade 6,0,0,0, C# 0,0,0,6
+20261231_182227_001 second 62: arcade 5,0,0,0, C# 0,0,0,5
+20261231_182227_001 second 63: arcade 4,0,0,0, C# 0,0,0,4
+20261231_182227_001 second 64: arcade 3,0,0,0, C# 0,0,0,3
+20261231_182227_001 second 65: arcade 2,0,0,0, C# 0,0,0,2
 
 [free-running windows]
-# Both stop on a gate reversal. The three other windows match to their end.
-20261230_221846_001 from sample 90: sample 128 slot 0: arcade (104,70) Right, C# (102,70) Left
-20261230_221904_002 from sample 66: sample 150 slot 0: arcade (56,134) Right, C# (54,134) Left

@@ -70,7 +70,8 @@ Enemy direction encoding:
 These names are those of the raw arcade coordinates. The arcade vertical axis is
 mirrored relative to gameplay coordinates: on screen, raw `02` moves down and raw
 `08` moves up. The C# engine applies this mirror to base preferences and to the
-fallback order, but not yet to the gate probes; see `enemy_movement_mame_divergences.md`.
+fallback order, chase guidance and gate probes; see
+`enemy_movement_mame_divergences.md`.
 
 Player movement analysis uses a different effective interpretation in some contexts.
 Keep separate enums in Godot.
@@ -104,8 +105,8 @@ Enemy movement is a hybrid system:
 4. If either validation layer rejects the preferred direction, that direction is added to a `61C1`-like rejected-direction mask.
 5. Before fallback, the enemy tries to keep its current direction if that direction is still valid.
 6. Only if the current direction is also rejected does fallback search another direction in the fixed arcade order `01, 02, 04, 08`.
-7. Outside decision centers, the enemy normally continues straight.
-8. Precise near/far rotating-gate probes can force an immediate reversal outside a decision center; broad gate or boundary rejection is not used as the trigger.
+7. Outside decision centers, and at the center of straight corridor cells, the enemy continues straight.
+8. Precise near/far probes force an immediate reversal when they meet the diagonal arm of a gate being turned; a gate at rest is not used as the trigger.
 9. Normal local movement probes use simulator-derived directional offsets: left = X-1,Y; up = X,Y-7; right = X+8,Y; down = X,Y+2. Forced reversal uses a separate two-probe table.
 10. Movement is built from one-pixel sub-steps, with a ROM-table speed system that can execute more than one sub-step in a fixed tick.
 
@@ -275,7 +276,7 @@ EnemyNavigationGrid
 EnemyMovementAi
     Performs one one-pixel sub-step. At centers it applies preferred -> current ->
     fallback. On every sub-step it applies the precise near/far rotating-gate
-    reversal probes through EnemyPlayfield.IsGateBlockingProbe(...).
+    reversal probes through EnemyPlayfield.IsTurningGateArmAt(...).
 
 EnemyMovementTuning
     Centralizes normal local movement probes and the separate gate-reversal
@@ -365,6 +366,10 @@ Enemies normally choose a new direction only at logical cell centers:
 X & 0x0F == 0x08
 Y & 0x0F == 0x06
 ```
+
+Cells whose fixed walls leave only two opposite exits are not decision cells: the
+enemy crosses their center without choosing a direction. Gates are ignored by this
+rule, so a cell next to a gate remains a decision cell.
 
 At any other pixel position, the enemy normally continues in its current direction,
 except when the precise near/far rotating-gate probes trigger an immediate forced
@@ -984,20 +989,21 @@ Confirmed in arcade traces and implemented through precise semantic gate probes.
 
 Outside decision centers, the normal behavior is still to preserve the current
 direction. However, routine `0x4189 -> 0x4347` can force an immediate reversal
-when a rotating-gate arm blocks one of two direction-specific pixels ahead.
+when the diagonal arm of a gate being turned covers one of two direction-specific
+pixels ahead. The diagonal exists during one enemy update only.
 
 Implemented probe offsets:
 
 ```text
-left  -> X-1 and X-3
-up    -> Y-1 and Y-7
-right -> X+2 and X+8
-down  -> Y+2 and Y+4
+raw 01, left  -> X-1 and X-3
+raw 02, down  -> raw Y-1 and Y-7 = gameplay Y+1 and Y+7
+raw 04, right -> X+2 and X+8
+raw 08, up    -> raw Y+2 and Y+4 = gameplay Y-2 and Y-4
 ```
 
 On every one-pixel sub-step, including immediately after a decision-center choice,
-Godot asks `EnemyPlayfield.IsGateBlockingProbe(...)` whether either probe is blocked
-by a rotating gate on the current movement axis. If so, the direction is reversed
+Godot asks `EnemyPlayfield.IsTurningGateArmAt(...)` whether either probe is covered by
+the diagonal arm of a turning gate. If so, the direction is reversed
 without re-validating the opposite direction, then the enemy advances one pixel
 back into the corridor it came from.
 
@@ -1626,7 +1632,7 @@ preferred -> current -> fallback remains the center decision order
 fallback scans 01,02,04,08 and validates every candidate
 a center 180-degree turn can be fallback rather than forced reversal
 outside centers, no broad boundary result causes reversal
-precise near/far gate probes reverse only when a gate blocks the movement axis
+precise near/far gate probes reverse only on the diagonal arm of a turning gate
 no gate causes stable straight movement without ping-pong reversals
 skull collision is checked after every sub-step
 ```

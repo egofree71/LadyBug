@@ -13,5 +13,10 @@ public static class GateTuning
     /// Number of simulation ticks during which a gate remains visually in its
     /// turning state after a push has been accepted.
     /// </summary>
+    /// <remarks>
+    /// The player pushes gates after the enemies have moved, so two ticks expose the
+    /// turning gate to exactly one enemy update, like the arcade. Enemy forced
+    /// reversals depend on this value.
+    /// </remarks>
     public const int TurningTicks = 2;
 }

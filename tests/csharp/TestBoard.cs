@@ -21,7 +21,7 @@ internal sealed class TestBoard
         Maze = maze;
         Gates = GateSystem.FromRuntimeStates(gates);
         Playfield = new EnemyPlayfield(
-            new PlayfieldCollisionResolver(Maze, Gates, Coordinates), Coordinates);
+            new PlayfieldCollisionResolver(Maze, Gates, Coordinates), Gates, Coordinates);
         Navigation = new EnemyNavigationGrid(Maze.Width, Maze.Height);
         RebuildNavigation();
     }

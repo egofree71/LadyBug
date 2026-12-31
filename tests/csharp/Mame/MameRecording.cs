@@ -29,6 +29,7 @@ internal sealed record MameSample
     public required MonsterDir[,] Allowed { get; init; }  // 6200 map, high nibble
     public required MonsterDir[,] Guidance { get; init; } // 6200 map, low nibble
 
+    /// <summary>The board seen by enemies on the tick that follows this sample.</summary>
     public TestBoard CreateBoard() => new(TestBoard.GameMaze, Gates);
 
     public MonsterEntity[] CreateEnemies() => Enemies.Select((enemy, slot) => new MonsterEntity(slot)
@@ -53,12 +54,14 @@ internal sealed class MameRecording
 
     /// <summary>
     /// Recordings used by the replay tests. To add one, gzip the JSONL file into
-    /// Mame/Recordings and list it here with the level that was played.
+    /// Mame/Recordings and list it here with the level that was played. Give the last
+    /// useful sample when the player lost the life before the end of the recording.
     /// </summary>
     public static IReadOnlyList<MameRecording> All { get; } = new[]
     {
         Load("20261230_221846_001", level: 1),
-        Load("20261230_221904_002", level: 1)
+        Load("20261230_221904_002", level: 1),
+        Load("20261231_182227_001", level: 1, lastSample: 426)
     };
 
     private MameRecording(string name, int level, IReadOnlyList<MameSample> samples)
@@ -76,7 +79,7 @@ internal sealed class MameRecording
     public IEnumerable<(MameSample Previous, MameSample Current)> GameplayTicks() =>
         Samples.Zip(Samples.Skip(1)).Where(pair => pair.Second.IsGameplayTick);
 
-    private static MameRecording Load(string name, int level)
+    private static MameRecording Load(string name, int level, int? lastSample = null)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "Mame", "Recordings",
             $"observation_interactive_{name}.jsonl.gz");
@@ -123,7 +126,8 @@ internal sealed class MameRecording
         }
 
         Require(ended, name, "missing end record");
-        return new MameRecording(name, level, samples);
+        Require(lastSample is null || lastSample < samples.Count, name, "last sample out of range");
+        return new MameRecording(name, level, samples.Take(lastSample + 1 ?? samples.Count).ToArray());
     }
 
     private static MameSample ReadSample(JsonElement data, MameSample? previous, string name)
@@ -164,23 +168,33 @@ internal sealed class MameRecording
     private static RotatingGateRuntimeState ReadGate(
         JsonElement gate, RotatingGateRuntimeState? previous, string name, int sample)
     {
-        JsonElement pivot = gate.GetProperty("pivot");
+        string tile = gate.GetProperty("tile").GetString()!;
 
-        // The diagonal tiles are displayed for one frame before the arcade updates
-        // its navigation map: the gate still blocks its previous axis.
-        GateLogicalState? state = gate.GetProperty("tile").GetString() switch
+        // Diagonal tiles are displayed for one frame. The player turned the gate during
+        // that tick, so enemies meet the turning gate on the next one.
+        if (tile is "42" or "48")
         {
-            "36" => GateLogicalState.BlocksVertical,
-            "3E" => GateLogicalState.BlocksHorizontal,
-            "42" or "48" => previous?.LogicalState,
-            _ => null
-        };
-        Require(state != null, name, $"sample {sample}: unknown gate state");
+            Require(previous != null, name, $"sample {sample}: gate already turning");
+            return previous!.IsRotating ? previous : Turn(previous, tile == "48");
+        }
 
+        Require(tile is "36" or "3E", name, $"sample {sample}: unknown gate tile {tile}");
+        JsonElement pivot = gate.GetProperty("pivot");
         return new RotatingGateRuntimeState(
             gate.GetProperty("godotGateId").GetInt32(),
             new Vector2I(pivot.GetProperty("x").GetInt32(), pivot.GetProperty("y").GetInt32()),
-            state!.Value);
+            tile == "36" ? GateLogicalState.BlocksVertical : GateLogicalState.BlocksHorizontal);
+    }
+
+    // Pushes a copy of the gate from a side that displays the recorded diagonal.
+    private static RotatingGateRuntimeState Turn(RotatingGateRuntimeState gate, bool slash)
+    {
+        var turning = new RotatingGateRuntimeState(gate.Id, gate.Pivot, gate.LogicalState);
+        if (gate.LogicalState == GateLogicalState.BlocksVertical)
+            turning.TryBeginPush(Vector2I.Up, slash ? GateContactHalf.Right : GateContactHalf.Left);
+        else
+            turning.TryBeginPush(Vector2I.Right, slash ? GateContactHalf.Top : GateContactHalf.Bottom);
+        return turning;
     }
 
     private static MonsterDir[,] ReadMap(string hex, MazeSize size, Func<int, int> nibble)

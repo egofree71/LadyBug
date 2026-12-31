@@ -56,10 +56,11 @@ The failure message prints lines in the format of the file. Green therefore mean
    $source.CopyTo($gzip); $gzip.Dispose(); $target.Dispose(); $source.Dispose()
    ```
 
-4. Add one line with the level played to `MameRecording.All`.
+4. Add one line with the level played to `MameRecording.All`. If the player was
+   caught, also give the last sample before the pause (`lastSample`).
 5. Run the tests, review the reported lines, and add them to
-   `known-divergences.txt` once they are understood. Update the expected number of
-   deterministic windows in `FreeRunningDeterministicWindows`.
+   `known-divergences.txt` once they are understood. Update the expected numbers of
+   deterministic windows and pickup pauses in `MameReplayTests`.
 
 The reader rejects incomplete or discontinuous files and a wrong border period for
 the declared level. The replays currently assume level 1: other levels need their
@@ -70,11 +71,12 @@ accumulator phase.
 
 - One video frame is one gameplay tick when the byte counter `61B9` decrements.
   It stops for the 30 frames of a pickup popup.
-- Enemies move before the player: a tick reads the player from the previous sample.
+- Enemies move before the player: a tick reads the player and the gates from the
+  previous sample.
 - Raw vertical coordinates are mirrored; `ArcadeFrame` converts them.
-- Gate tiles `42` and `48` are displayed for one frame before the navigation map
-  changes, so the gate keeps its previous state during that frame.
+- Gate tiles `42` and `48` mean that the player turned the gate during that frame.
+  Enemies meet the turning gate on the next tick only.
 - About half of the frames are sampled while the arcade rebuilds its guidance map.
   Only complete maps are compared.
-- The random source is not recorded. In random mode the recorded preference is used
-  as an input, from the current or the previous sample.
+- The random source is not recorded. In random mode the recorded preference of the
+  same sample is used as an input.

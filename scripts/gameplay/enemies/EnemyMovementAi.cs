@@ -38,7 +38,8 @@ public sealed class EnemyMovementAi
     /// <param name="navigationGrid">Current enemy navigation map.</param>
     /// <returns>A compact debug result describing the movement decision.</returns>
     /// <remarks>
-    /// Direction changes normally occur only at enemy decision centers. Outside a
+    /// Direction changes normally occur only at the center of cells that are not plain
+    /// straight corridors. Outside a
     /// decision center, the enemy keeps its current direction and advances one pixel.
     /// </remarks>
     public EnemyMovementDebugResult UpdateMonsterOnePixel(
@@ -54,7 +55,9 @@ public sealed class EnemyMovementAi
             ? navigationGrid.GetCell(cell).AllowedDirections
             : MonsterDir.None;
 
-        bool atDecisionCenter = EnemyMovementTuning.IsDecisionCenter(beforePos);
+        // The arcade takes no decision in a straight corridor, not even to turn back.
+        bool atDecisionCenter = EnemyMovementTuning.IsDecisionCenter(beforePos)
+            && !(navigationGrid.IsInside(cell) && navigationGrid.GetCell(cell).IsStraightCorridor);
         bool forcedReverse = false;
         bool fallbackUsed = false;
         bool stepBlocked = false;
@@ -162,7 +165,7 @@ public sealed class EnemyMovementAi
 
         // Arcade gate reversal (routines 0x4189 -> 0x4347): on EVERY sub-step,
         // including the one right after a center decision, the enemy reverses
-        // when a rotating-gate arm blocking its axis covers the near or far
+        // when the diagonal arm of a gate being turned covers the near or far
         // probed pixel ahead. The reversed direction is not re-validated, like
         // the arcade: it points back into the corridor the enemy came from.
         if (TryGetGateReversal(monster.ArcadePixelPos, chosenDir))
@@ -318,13 +321,13 @@ public sealed class EnemyMovementAi
     }
 
     /// <summary>
-    /// Returns whether the arcade gate-reversal probes detect a blocking gate arm.
+    /// Returns whether the arcade gate-reversal probes detect a gate being turned.
     /// </summary>
     /// <remarks>
     /// Reproduces routine 0x4189: two probed pixels per direction (near and far),
-    /// reversal when either is covered by a gate arm blocking the movement axis.
-    /// The earlier broad resolver-based reversal was too coarse; this rule only
-    /// fires on an actual gate block at the exact arcade offsets.
+    /// reversal when either is covered by the transient diagonal arm. A gate at
+    /// rest never reverses an enemy: an enemy that is already too close when the
+    /// gate turns passes through it, like in the arcade.
     /// </remarks>
     private bool TryGetGateReversal(Vector2I arcadePixelPos, MonsterDir dir)
     {
@@ -332,10 +335,9 @@ public sealed class EnemyMovementAi
             return false;
 
         (Vector2I near, Vector2I far) = EnemyMovementTuning.GetGateReversalProbes(dir);
-        Vector2I direction = dir.ToVector();
 
-        return _playfield.IsGateBlockingProbe(arcadePixelPos, direction, near)
-            || _playfield.IsGateBlockingProbe(arcadePixelPos, direction, far);
+        return _playfield.IsTurningGateArmAt(arcadePixelPos + near)
+            || _playfield.IsTurningGateArmAt(arcadePixelPos + far);
     }
 
     /// <summary>

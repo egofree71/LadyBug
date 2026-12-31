@@ -585,8 +585,8 @@ EnemyMovementSimulation
 EnemyPlayfield / PlayfieldCollisionResolver
 - provide semantic playfield validation without exposing gate internals to the AI
 - depend on LevelCoordinateSystem, not on Level, so tests use the same geometry
-- EnemyPlayfield.IsGateBlockingProbe(...) bridges the precise enemy probes to the
-  existing rotating-gate collision model
+- EnemyPlayfield.IsTurningGateArmAt(...) maps the precise enemy probes to the runtime
+  turning state of the gates
 ```
 
 Fixed-tick ordering:

@@ -455,7 +455,10 @@ public partial class Level : Node2D
         _enemyRuntime = new EnemyRuntime(
             _enemiesRoot,
             this,
-            new EnemyPlayfield(_playfieldCollisionResolver, _coordinateSystem),
+            new EnemyPlayfield(
+                _playfieldCollisionResolver,
+                _gateRuntime.GateSystem,
+                _coordinateSystem),
             _mazeGrid,
             _gateRuntime.GateSystem,
             _levelNumber);
