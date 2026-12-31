@@ -13,7 +13,11 @@ public sealed class EnemyTimingRulesTests
 {
     [Theory]
     [InlineData(1, 0, false, 256)]          // 1.0 pixel per tick
-    [InlineData(6, 48, false, 256 + 0x33)]  // 1.2
+    [InlineData(2, 63, false, 256)]
+    [InlineData(2, 64, false, 256 + 0x33)]  // 1.2, observed in MAME from second 72
+    [InlineData(3, 32, false, 256 + 0x33)]
+    [InlineData(4, 79, false, 256)]         // Level 4 starts slower than level 3.
+    [InlineData(4, 80, false, 256 + 0x33)]
     [InlineData(16, 0, false, 256 + 0x80)]  // 1.5
     [InlineData(20, 0, false, 256 + 0xCC)]  // 1.8
     [InlineData(20, 0, true, 512)]          // 2.0, hard table only
@@ -27,56 +31,53 @@ public sealed class EnemyTimingRulesTests
         Assert.InRange(steps.Max() - steps.Min(), 0, 1);
     }
 
-    // Activation seconds validated by MAME traces, as listed in the documentation.
+    // Seconds observed in MAME, as listed in the documentation. The first theoretical
+    // windows are skipped because no enemy has left the lair yet.
     [Theory]
     [InlineData(2, new[] { 13, 21, 29 })]
     [InlineData(4, new[] { 11, 15, 19, 23 })]
     [InlineData(15, new[] { 5, 7, 9, 11 })]
     public void ChaseActivationSeconds(int level, int[] expectedSeconds)
     {
-        var chase = new EnemyChaseSystem(level);
-        // Slots still waiting in the lair (inactive) are armed too.
-        MonsterEntity[] enemies = Enumerable.Range(0, 4).Select(slot => new MonsterEntity(slot)).ToArray();
-        List<int> seconds = new(), slots = new();
+        var activations = RunChaseActivations(level, hard: false, expectedSeconds[^1]);
 
-        while (chase.LifeSecondsCapped < expectedSeconds[^1])
-        {
-            AdvanceOneSecond(chase, enemies);
-            MonsterEntity? armed = enemies.SingleOrDefault(enemy => enemy.ChaseTimer > 0);
-            if (armed == null || chase.LifeSecondsCapped < expectedSeconds[0])
-            {
-                ClearTimers(enemies);
-                continue;
-            }
-
-            seconds.Add(chase.LifeSecondsCapped);
-            slots.Add(armed.Id);
-            ClearTimers(enemies);
-        }
-
-        Assert.Equal(expectedSeconds, seconds);
-        Assert.Equal(slots.Select((_, i) => (slots[0] + i) % 4), slots); // Round robin.
+        Assert.Equal(expectedSeconds, activations.Select(activation => activation.Second));
+        Assert.Equal(Enumerable.Range(0, expectedSeconds.Length), activations.Select(activation => activation.Slot));
     }
 
     [Theory]
-    [InlineData(false, 21, 4)]
-    [InlineData(false, 37, 5)] // Also observed in recording 20261230_221904_002.
-    [InlineData(true, 21, 12)]
-    [InlineData(true, 37, 14)]
-    public void ChaseDurationGrowsWithLifeTime(bool hard, int second, int expectedDuration)
+    [InlineData(false, new[] { 4, 4, 5, 5 })]
+    [InlineData(true, new[] { 12, 13, 14, 15 })]
+    public void ChaseDurationGrowsWithLifeTime(bool hard, int[] expectedDurations)
     {
-        var chase = new EnemyChaseSystem(levelNumber: 1, hard);
+        var activations = RunChaseActivations(level: 1, hard, lastSecond: 45);
+
+        Assert.Equal(new[] { 21, 29, 37, 45 }, activations.Select(activation => activation.Second));
+        Assert.Equal(expectedDurations, activations.Select(activation => activation.Duration));
+    }
+
+    /// <summary>
+    /// Not observed yet: with four enemies out, the killed one takes the empty lair.
+    /// </summary>
+    [Fact]
+    public void AKilledEnemyTakesTheLairOnlyWhenItIsEmpty()
+    {
         MonsterEntity[] enemies = Enumerable.Range(0, 4).Select(slot => new MonsterEntity(slot)).ToArray();
+        var lair = new EnemyLair(enemies);
+        lair.Reset();
 
-        while (chase.LifeSecondsCapped < second)
-        {
-            ClearTimers(enemies);
-            AdvanceOneSecond(chase, enemies);
-        }
+        Assert.True(lair.TryReleaseEnemy());
+        lair.HandleEnemyKilled(enemies[0]);
+        Assert.Same(enemies[1], lair.WaitingEnemy);
 
-        Assert.Equal(expectedDuration, enemies.Max(enemy => enemy.ChaseTimer));
-        AdvanceOneSecond(chase, enemies);
-        Assert.Equal(expectedDuration - 1, enemies.Max(enemy => enemy.ChaseTimer));
+        for (int i = 0; i < 4; i++)
+            Assert.True(lair.TryReleaseEnemy());
+        Assert.Null(lair.WaitingEnemy);
+        Assert.False(lair.TryReleaseEnemy());
+
+        lair.HandleEnemyKilled(enemies[2]);
+        Assert.Same(enemies[2], lair.WaitingEnemy);
+        Assert.Equal(EnemyMovementTuning.LairArcadePixelPos, enemies[2].ArcadePixelPos);
     }
 
     // 61B9 starts at B3; preferences follow the player down to 90 (odd levels) or 24 (even).
@@ -119,15 +120,21 @@ public sealed class EnemyTimingRulesTests
     private static MonsterEntity[] CreateActiveEnemies() => Enumerable.Range(0, 4)
         .Select(slot => new MonsterEntity(slot) { MovementActive = true }).ToArray();
 
-    private static void AdvanceOneSecond(EnemyChaseSystem chase, MonsterEntity[] enemies)
+    private static List<(int Second, int Slot, int Duration)> RunChaseActivations(
+        int level, bool hard, int lastSecond)
     {
-        for (int second = chase.LifeSecondsCapped; chase.LifeSecondsCapped == second;)
-            chase.AdvanceOneTick(enemies);
-    }
+        var life = new LifeClocks(level, hard);
+        List<(int, int, int)> activations = new();
 
-    private static void ClearTimers(MonsterEntity[] enemies)
-    {
-        foreach (MonsterEntity enemy in enemies)
-            enemy.ChaseTimer = 0;
+        while (life.Chase.LifeSecondsCapped <= lastSecond)
+        {
+            int[] before = life.Enemies.Select(enemy => enemy.ChaseTimer).ToArray();
+            life.AdvanceOneTick();
+            activations.AddRange(life.Enemies
+                .Where(enemy => enemy.ChaseTimer > before[enemy.Id])
+                .Select(enemy => (life.Chase.LifeSecondsCapped, enemy.Id, enemy.ChaseTimer)));
+        }
+
+        return activations;
     }
 }

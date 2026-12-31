@@ -19,8 +19,8 @@ public sealed class EnemyMovementRulesTests
     /// is too late: the gate is at rest and the enemy keeps going.
     /// </summary>
     /// <remarks>
-    /// Recording 20261231_182227_001 confirms the reversal of an enemy moving right
-    /// and the late pass of an enemy moving left. The other cases follow from the
+    /// The recordings confirm reversals of enemies moving right, left and up, and the
+    /// late pass of an enemy moving left. The exact limits of the other cases follow from the
     /// documented probes and the shape of the diagonals.
     /// </remarks>
     [Theory]
@@ -29,8 +29,8 @@ public sealed class EnemyMovementRulesTests
     [InlineData(16, 38, MonsterDir.Right, true, true)]
     [InlineData(29, 38, MonsterDir.Right, true, true)]
     [InlineData(30, 38, MonsterDir.Right, true, false)]
-    [InlineData(51, 38, MonsterDir.Left, false, false)]
-    [InlineData(50, 38, MonsterDir.Left, false, true)]
+    [InlineData(49, 38, MonsterDir.Left, false, false)]
+    [InlineData(48, 38, MonsterDir.Left, false, true)]
     [InlineData(41, 38, MonsterDir.Left, false, true)]
     [InlineData(39, 38, MonsterDir.Left, false, false)]
     [InlineData(24, 13, MonsterDir.Down, false, false)]
@@ -43,7 +43,7 @@ public sealed class EnemyMovementRulesTests
     [InlineData(24, 37, MonsterDir.Up, true, false)]
     // Same positions, arm in the other corners.
     [InlineData(19, 38, MonsterDir.Right, false, false)]
-    [InlineData(49, 38, MonsterDir.Left, true, false)]
+    [InlineData(45, 38, MonsterDir.Left, true, false)]
     [InlineData(24, 17, MonsterDir.Down, true, false)]
     [InlineData(24, 45, MonsterDir.Up, false, false)]
     public void OnlyTheArmOfATurningGateSendsAnEnemyBack(
@@ -114,7 +114,7 @@ public sealed class EnemyMovementRulesTests
     [Fact]
     public void ReplayCompositionIsIdenticalToTheProductionSimulation()
     {
-        const int level = 6; // Fractional speed after 48 seconds.
+        const int level = 6; // Fractional speed after 16 seconds.
         const int ticks = 60 * 60;
         TestBoard board = Mame.MameRecording.All[0].Samples[0].CreateBoard();
         var simulation = new EnemyMovementSimulation(board.Playfield, board.Maze, board.Gates, level);

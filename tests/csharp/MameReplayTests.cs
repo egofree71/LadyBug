@@ -15,10 +15,8 @@ namespace LadyBug.Tests;
 /// </remarks>
 public sealed class MameReplayTests
 {
-    // Arcade counter 61B9: value at life start, and lowest value for which odd
-    // levels derive preferences from the player instead of the Z80 R register.
+    // Arcade counter 61B9 at life start.
     private const int PreferenceCounterAtLifeStart = 0xB3;
-    private const int DeterministicThreshold = 0x90;
 
     [Fact]
     public void MazeAndGateTopologyMatchesTheArcadeNavigationMap()
@@ -54,11 +52,11 @@ public sealed class MameReplayTests
             }
         }
 
-        Assert.Equal(2, pauseCount);
+        Assert.Equal(7, pauseCount);
     }
 
     [Fact]
-    public void OnePixelDecisions()
+    public void OneTickMoves()
     {
         List<string> divergences = new();
 
@@ -67,6 +65,8 @@ public sealed class MameReplayTests
             {
                 TestBoard board = previous.CreateBoard();
                 var movement = new EnemyMovementAi(board.Playfield);
+                int subSteps = CreateSpeedAt(previous.SpeedAccumulator)
+                    .ComputeStepsForThisTick(recording.Level, current.LifeSeconds);
 
                 for (int slot = 0; slot < current.Enemies.Length; slot++)
                 {
@@ -76,16 +76,17 @@ public sealed class MameReplayTests
 
                     MonsterEntity enemy = previous.CreateEnemies()[slot];
                     enemy.PreferredDirection = current.Preferred[slot];
-                    movement.UpdateMonsterOnePixel(enemy, board.Navigation);
+                    for (int step = 0; step < subSteps; step++)
+                        movement.UpdateMonsterOnePixel(enemy, board.Navigation);
 
-                    EnemyObservation actual = new(true, enemy.ArcadePixelPos, enemy.Direction);
+                    EnemyObservation actual = new(true, false, enemy.ArcadePixelPos, enemy.Direction);
                     if (actual != expected)
                         divergences.Add($"{recording.Name} sample {current.Index} slot {slot}: " +
                             $"from {Text(previous.Enemies[slot])}, arcade {Text(expected)}, C# {Text(actual)}");
                 }
             }
 
-        DivergenceBaseline.Verify("one-pixel decisions", divergences);
+        DivergenceBaseline.Verify("one-tick moves", divergences);
     }
 
     [Fact]
@@ -98,7 +99,7 @@ public sealed class MameReplayTests
             int[] compared = new int[4], different = new int[4];
 
             foreach ((MameSample previous, MameSample current) in
-                     recording.GameplayTicks().Where(tick => IsDeterministic(tick.Current)))
+                     recording.GameplayTicks().Where(tick => recording.IsDeterministic(tick.Current) && UpdatesEnemies(tick)))
             {
                 // Activate every slot: the arcade prepares all four values.
                 MonsterEntity[] enemies = Enumerable.Range(0, 4)
@@ -174,35 +175,57 @@ public sealed class MameReplayTests
         DivergenceBaseline.Verify("chase guidance ties", divergences);
     }
 
+    /// <summary>
+    /// Runs the production clocks from the start of a life: border timer, lair, chase
+    /// timing and preference counter. Only enemy deaths come from the recording.
+    /// </summary>
     [Fact]
-    public void ChaseSchedule()
+    public void LifeTimeline()
     {
-        List<string> divergences = new();
+        int releases = 0, activations = 0, deaths = 0;
 
-        foreach (MameRecording recording in MameRecording.All)
+        foreach (MameRecording recording in MameRecording.All.Where(recording => recording.CoversLifeStart))
         {
-            var chase = new EnemyChaseSystem(recording.Level);
-            MonsterEntity[] enemies = Enumerable.Range(0, 4).Select(slot => new MonsterEntity(slot)).ToArray();
+            var life = new LifeClocks(recording.Level);
+            MameSample first = recording.Samples[0];
 
-            // The last sample of each life second avoids the exact update instant.
-            foreach (MameSample sample in recording.Samples.GroupBy(sample => sample.LifeSeconds).Select(g => g.Last()))
+            // The byte counter gives the tick modulo 256; the life clock, which starts
+            // slightly later, removes the ambiguity.
+            while (life.Tick < first.LifeTicks ||
+                   ((PreferenceCounterAtLifeStart - (life.Tick - 1)) & 0xFF) != first.PreferenceCounter)
+                life.AdvanceOneTick();
+
+            foreach ((MameSample previous, MameSample current) in recording.GameplayTicks())
             {
-                while (chase.LifeSecondsCapped < sample.LifeSeconds)
-                    chase.AdvanceOneTick(enemies);
+                life.AdvanceOneTick();
+                Assert.Equal(current.LifeSeconds, life.Chase.LifeSecondsCapped);
 
-                string arcade = string.Join(",", sample.ChaseTimers);
-                string actual = string.Join(",", enemies.Select(enemy => enemy.ChaseTimer));
-                if (arcade != actual)
-                    divergences.Add($"{recording.Name} second {sample.LifeSeconds}: arcade {arcade}, C# {actual}");
+                foreach (MonsterEntity enemy in life.Enemies)
+                {
+                    EnemyObservation before = previous.Enemies[enemy.Id], expected = current.Enemies[enemy.Id];
+                    if (before.Active && !expected.Active)
+                    {
+                        life.Lair.HandleEnemyKilled(enemy);
+                        deaths++;
+                    }
+
+                    string where = $"{recording.Name} sample {current.Index} slot {enemy.Id}";
+                    Assert.True(expected.Active == enemy.CollisionActive, $"{where}: active");
+                    Assert.True(expected.Waiting == enemy.VisibleInLair, $"{where}: waiting in the lair");
+                    Assert.True(current.ChaseTimers[enemy.Id] == enemy.ChaseTimer, $"{where}: chase timer");
+
+                    releases += expected.Active && !before.Active ? 1 : 0;
+                    activations += current.ChaseTimers[enemy.Id] > previous.ChaseTimers[enemy.Id] ? 1 : 0;
+                }
             }
         }
 
-        DivergenceBaseline.Verify("chase schedule", divergences);
+        Assert.Equal((5, 6, 2), (releases, activations, deaths));
     }
 
     /// <summary>
     /// Initializes each deterministic window once, then runs without resynchronizing.
-    /// Player, gates, chase timers and lair exits are inputs; positions and
+    /// Player, gates, chase timers, lair exits and deaths are inputs; positions and
     /// preferences are computed by the engine.
     /// </summary>
     [Fact]
@@ -220,7 +243,7 @@ public sealed class MameReplayTests
                     divergences.Add($"{recording.Name} from sample {window[0].Index}: {divergence}");
             }
 
-        Assert.Equal(7, windows);
+        Assert.Equal(34, windows);
         DivergenceBaseline.Verify("free-running windows", divergences);
     }
 
@@ -229,6 +252,7 @@ public sealed class MameReplayTests
         MonsterEntity[] enemies = window[0].CreateEnemies();
         var composition = new EnemyTickComposition(recording.Level);
         AdvancePreferencesTo((window[0].PreferenceCounter - 1) & 0xFF, composition.BasePreferences);
+        AdvanceAccumulatorTo(window[0].SpeedAccumulator, composition.Speed);
 
         for (int i = 1; i < window.Length; i++)
         {
@@ -237,7 +261,15 @@ public sealed class MameReplayTests
                 continue;
 
             foreach (MonsterEntity enemy in enemies)
-                enemy.MovementActive |= current.Enemies[enemy.Id].Active;
+            {
+                // Lair exits and deaths are inputs.
+                enemy.MovementActive = current.Enemies[enemy.Id].Active;
+                if (enemy.MovementActive && !previous.Enemies[enemy.Id].Active)
+                {
+                    enemy.ArcadePixelPos = previous.Enemies[enemy.Id].Position;
+                    enemy.Direction = previous.Enemies[enemy.Id].Direction;
+                }
+            }
 
             composition.AdvanceOneTick(previous.CreateBoard(), enemies,
                 previous.PlayerPosition, previous.PlayerDirection,
@@ -251,7 +283,7 @@ public sealed class MameReplayTests
             foreach (MonsterEntity enemy in enemies)
             {
                 EnemyObservation expected = current.Enemies[enemy.Id];
-                EnemyObservation actual = new(enemy.MovementActive, enemy.ArcadePixelPos, enemy.Direction);
+                EnemyObservation actual = new(enemy.MovementActive, false, enemy.ArcadePixelPos, enemy.Direction);
                 if (expected.Active && actual != expected)
                     return $"sample {current.Index} slot {enemy.Id}: arcade {Text(expected)}, C# {Text(actual)}";
             }
@@ -260,14 +292,16 @@ public sealed class MameReplayTests
         return null;
     }
 
-    private static bool IsDeterministic(MameSample sample) => sample.PreferenceCounter >= DeterministicThreshold;
+    // The arcade leaves the enemy work area untouched while no enemy is in the maze.
+    private static bool UpdatesEnemies((MameSample Previous, MameSample Current) tick) =>
+        tick.Previous.Enemies.Any(enemy => enemy.Active) && tick.Current.Enemies.Any(enemy => enemy.Active);
 
     private static IEnumerable<MameSample[]> DeterministicWindows(MameRecording recording)
     {
         List<MameSample> window = new();
         foreach (MameSample sample in recording.Samples)
         {
-            if (IsDeterministic(sample))
+            if (recording.IsDeterministic(sample))
             {
                 window.Add(sample);
                 continue;
@@ -295,6 +329,21 @@ public sealed class MameReplayTests
     {
         for (int i = (PreferenceCounterAtLifeStart - counter) & 0xFF; i > 0; i--)
             system.PrepareBasePreferredDirections(Array.Empty<MonsterEntity>(), Vector2I.Zero);
+    }
+
+    private static EnemySpeedSystem CreateSpeedAt(int accumulator)
+    {
+        var system = new EnemySpeedSystem();
+        AdvanceAccumulatorTo(accumulator, system);
+        return system;
+    }
+
+    // At 1.2 pixels per tick (level 6 at second 48) every update adds 0x33, which
+    // reaches all 256 accumulator values.
+    private static void AdvanceAccumulatorTo(int accumulator, EnemySpeedSystem system)
+    {
+        for (int value = 0; value != accumulator; value = (value + 0x33) & 0xFF)
+            system.ComputeStepsForThisTick(levelNumber: 6, lifeSecondsCapped: 48);
     }
 
     private static Dictionary<Vector2I, int> DistancesFrom(Vector2I origin, EnemyNavigationGrid navigation)

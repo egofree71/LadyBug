@@ -18,7 +18,7 @@ namespace LadyBug.Gameplay.Enemies;
 /// </remarks>
 public sealed class EnemySpeedSystem
 {
-    // ROM 0x0EA6: visible level (1-based, capped) -> base speed index.
+    // ROM 0x0EA6, indexed directly by the visible level: entry 0 is not a playable level.
     private static readonly byte[] BaseIndexTable =
     {
         0, 0, 2, 4, 1, 3, 5, 6, 8, 5, 7, 9, 10, 11, 8, 12, 13,
@@ -80,7 +80,7 @@ public sealed class EnemySpeedSystem
     /// <returns>Whole pixels every active enemy advances this tick.</returns>
     public int ComputeStepsForThisTick(int levelNumber, int lifeSecondsCapped)
     {
-        int levelIndex = Math.Min(Math.Max(levelNumber, 1), BaseIndexTable.Length) - 1;
+        int levelIndex = Math.Clamp(levelNumber, 1, BaseIndexTable.Length - 1);
         int speedIndex = Math.Min(BaseIndexTable[levelIndex] + (lifeSecondsCapped >> 4), 15);
         byte speed = _speedTable[speedIndex];
 

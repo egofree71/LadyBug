@@ -35,6 +35,9 @@ public sealed class EnemyRuntime
     // Four arcade-like logical enemy slots.
     private readonly MonsterEntity[] _monsters = new MonsterEntity[EnemyMovementTuning.MaxEnemyCount];
 
+    // Scene-independent rules for the waiting and released slots.
+    private readonly EnemyLair _lair;
+
     // Godot view node paired with each logical enemy slot.
     private readonly EnemyController[] _views = new EnemyController[EnemyMovementTuning.MaxEnemyCount];
 
@@ -67,7 +70,8 @@ public sealed class EnemyRuntime
         _movementSimulation = new EnemyMovementSimulation(playfield, mazeGrid, gateSystem, _levelNumber);
 
         CreateSlotsAndViews();
-        UpdateWaitingLairVisibility();
+        _lair = new EnemyLair(_monsters);
+        _lair.Reset();
         SynchronizeViewsFromEntities();
     }
 
@@ -93,7 +97,12 @@ public sealed class EnemyRuntime
     /// This is used by the audio warning hook so the warning does not play once all
     /// enemy slots are already active in the maze.
     /// </remarks>
-    public bool HasReleaseCandidate => FindReleaseCandidate() != null;
+    public bool HasReleaseCandidate => _lair.WaitingEnemy != null;
+
+    /// <summary>
+    /// Gets the four logical enemy slots.
+    /// </summary>
+    public IReadOnlyList<MonsterEntity> Monsters => _monsters;
 
     /// <summary>
     /// Advances all enemy systems for one fixed simulation tick.
@@ -114,7 +123,6 @@ public sealed class EnemyRuntime
             playerCurrentDirection,
             monster => TryHandleSkullCollision(monster, tryConsumeSkullAt, onEnemyKilledBySkull));
 
-        UpdateWaitingLairVisibility();
         SynchronizeViewsFromEntities();
     }
 
@@ -134,10 +142,7 @@ public sealed class EnemyRuntime
 
         _root.Visible = true;
 
-        foreach (MonsterEntity monster in _monsters)
-            PrepareMonsterInLair(monster);
-
-        UpdateWaitingLairVisibility();
+        _lair.Reset();
         SynchronizeViewsFromEntities();
     }
 
@@ -159,41 +164,16 @@ public sealed class EnemyRuntime
     }
 
     /// <summary>
-    /// Releases the currently waiting lair enemy, or the next available free slot.
+    /// Releases the currently waiting lair enemy.
     /// </summary>
     /// <returns><see langword="true"/> when one enemy was released into the maze.</returns>
     public bool TryReleaseNextEnemy()
     {
-        MonsterEntity? candidate = FindReleaseCandidate();
-
-        if (candidate == null)
+        if (!_lair.TryReleaseEnemy())
             return false;
 
-        ReleaseMonsterFromLair(candidate);
-        UpdateWaitingLairVisibility();
         SynchronizeViewsFromEntities();
         return true;
-    }
-
-    /// <summary>
-    /// Finds the enemy slot that would be released by the next border-release event.
-    /// </summary>
-    private MonsterEntity? FindReleaseCandidate()
-    {
-        MonsterEntity? candidate = null;
-
-        foreach (MonsterEntity monster in _monsters)
-        {
-            if (monster.MovementActive || monster.CollisionActive)
-                continue;
-
-            if (monster.VisibleInLair)
-                return monster;
-
-            candidate ??= monster;
-        }
-
-        return candidate;
     }
 
     /// <summary>
@@ -222,7 +202,6 @@ public sealed class EnemyRuntime
                 SpriteAttribute = definition.Attr
             };
 
-            PrepareMonsterInLair(monster);
             _monsters[i] = monster;
 
             EnemyController view = new()
@@ -234,59 +213,6 @@ public sealed class EnemyRuntime
             _root.AddChild(view);
             view.Initialize(_level, monster, definition);
             _views[i] = view;
-        }
-    }
-
-    /// <summary>
-    /// Resets one enemy slot to the inactive waiting-lair state.
-    /// </summary>
-    private static void PrepareMonsterInLair(MonsterEntity monster)
-    {
-        monster.ArcadePixelPos = EnemyMovementTuning.LairArcadePixelPos;
-        monster.Direction = MonsterDir.Up;
-        monster.PreferredDirection = MonsterDir.Up;
-        monster.ChaseTimer = 0;
-        monster.RuntimeState = MonsterRuntimeState.WaitingInLair;
-        monster.MovementActive = false;
-        monster.CollisionActive = false;
-        monster.VisibleInLair = false;
-    }
-
-    /// <summary>
-    /// Converts one waiting enemy slot into an active maze enemy.
-    /// </summary>
-    private static void ReleaseMonsterFromLair(MonsterEntity monster)
-    {
-        monster.ArcadePixelPos = EnemyMovementTuning.LairArcadePixelPos;
-        monster.Direction = MonsterDir.Up;
-        monster.PreferredDirection = MonsterDir.Up;
-        monster.RuntimeState = MonsterRuntimeState.InMaze;
-        monster.MovementActive = true;
-        monster.CollisionActive = true;
-        monster.VisibleInLair = false;
-    }
-
-    /// <summary>
-    /// Ensures that at most one inactive waiting enemy is shown in the central lair.
-    /// </summary>
-    private void UpdateWaitingLairVisibility()
-    {
-        bool selectedWaitingEnemy = false;
-
-        foreach (MonsterEntity monster in _monsters)
-        {
-            monster.VisibleInLair = false;
-
-            if (selectedWaitingEnemy ||
-                monster.MovementActive ||
-                monster.CollisionActive ||
-                monster.RuntimeState != MonsterRuntimeState.WaitingInLair)
-            {
-                continue;
-            }
-
-            monster.VisibleInLair = true;
-            selectedWaitingEnemy = true;
         }
     }
 
@@ -307,7 +233,6 @@ public sealed class EnemyRuntime
             return;
 
         onEnemyKilledBySkull?.Invoke();
-        PrepareMonsterInLair(monster);
-        UpdateWaitingLairVisibility();
+        _lair.HandleEnemyKilled(monster);
     }
 }

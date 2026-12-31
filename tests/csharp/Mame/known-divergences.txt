@@ -2,27 +2,16 @@
 # Explanations: doc/enemy_movement_mame_divergences.md
 # The replay tests fail when a line is missing or no longer observed.
 
-[one-pixel decisions]
+[one-tick moves]
+# The arcade stops an enemy for one tick when it touches a skull, before the cell center.
+20261231_184306_001 sample 791 slot 0: from (88,40) Up, arcade (88,40) Up, C# (88,39) Up
+20261231_184306_001 sample 3960 slot 0: from (45,134) Left, arcade (45,134) Left, C# (44,134) Left
 
 [deterministic preferences]
 
 [chase guidance ties]
 
-[chase schedule]
-20261230_221846_001 second 14: arcade 0,0,0,0, C# 0,2,0,0
-20261230_221846_001 second 15: arcade 0,0,0,0, C# 0,1,0,0
-20261230_221904_002 second 31: arcade 0,2,0,0, C# 0,0,0,2
-20261230_221904_002 second 32: arcade 0,1,0,0, C# 0,0,0,1
-20261230_221904_002 second 37: arcade 0,0,5,0, C# 5,0,0,0
-20261230_221904_002 second 38: arcade 0,0,4,0, C# 4,0,0,0
-20261230_221904_002 second 39: arcade 0,0,3,0, C# 3,0,0,0
-20261230_221904_002 second 40: arcade 0,0,2,0, C# 2,0,0,0
-20261230_221904_002 second 41: arcade 0,0,1,0, C# 1,0,0,0
-20261231_182227_001 second 58: arcade 0,0,0,1, C# 0,0,1,0
-20261231_182227_001 second 61: arcade 6,0,0,0, C# 0,0,0,6
-20261231_182227_001 second 62: arcade 5,0,0,0, C# 0,0,0,5
-20261231_182227_001 second 63: arcade 4,0,0,0, C# 0,0,0,4
-20261231_182227_001 second 64: arcade 3,0,0,0, C# 0,0,0,3
-20261231_182227_001 second 65: arcade 2,0,0,0, C# 0,0,0,2
-
 [free-running windows]
+# The arcade reads its chase guidance map before it is fully rebuilt.
+20261231_183021_003 from sample 171: sample 375 slot 0: arcade (88,37) Up, C# (88,39) Down
+20261231_183021_003 from sample 713: sample 822 slot 1: arcade (39,166) Left, C# (41,166) Right

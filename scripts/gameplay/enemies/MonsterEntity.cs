@@ -84,9 +84,9 @@ public sealed class MonsterEntity
     public bool MovementActive { get; set; }
 
     /// <summary>
-    /// Gets or sets whether this non-moving enemy slot should be rendered in the central lair.
+    /// Gets whether this non-moving enemy slot should be rendered in the central lair.
     /// </summary>
-    public bool VisibleInLair { get; set; }
+    public bool VisibleInLair => RuntimeState == MonsterRuntimeState.WaitingInLair;
 
     /// <summary>
     /// Gets whether this enemy slot should currently have a visible view.

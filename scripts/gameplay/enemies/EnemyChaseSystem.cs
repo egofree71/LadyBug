@@ -23,6 +23,10 @@ public sealed class EnemyChaseSystem
     // Number of simulation ticks before the arcade-like B8 chase counter advances once.
     private const int B8TickDivider = 60;
 
+    // The arcade life-seconds clock starts after the maze-border timer and the
+    // preference counter. Measured in three different level-1 lives.
+    private const int LifeClockStartDelayTicks = 36;
+
     // Arcade caps the parallel life-seconds counter (RAM 0x61B7) at 0xF0, which
     // also bounds the duration/speed ramp indices.
     private const int LifeSecondsCap = 0xF0;
@@ -87,6 +91,7 @@ public sealed class EnemyChaseSystem
     {
         _durationTable = useHardTable ? ChaseDurationHardTable : ChaseDurationEasyTable;
         _levelNumber = Math.Max(1, levelNumber);
+        Reset();
     }
 
     /// <summary>
@@ -108,7 +113,7 @@ public sealed class EnemyChaseSystem
     /// </remarks>
     public void Reset()
     {
-        _divider = 0;
+        _divider = -LifeClockStartDelayTicks;
         _b8 = 0;
         _roundRobinIndex = 0;
     }
@@ -118,28 +123,28 @@ public sealed class EnemyChaseSystem
     /// </summary>
     /// <param name="monsters">The four enemy slots owned by the enemy runtime.</param>
     /// <remarks>
-    /// Timer decrement and activation both happen on the one-second B8 boundary,
-    /// matching the arcade evaluation point (0x61B6 == 0x3B).
-    /// A waiting lair enemy can be armed too: MAME traces showed activations on
-    /// slots whose active bit was still clear, so no activity filter is applied.
+    /// Timers decrement on the one-second B8 boundary. The activation window is
+    /// evaluated one tick later, like the arcade (0x61B6 == 0x3B).
+    /// The window is skipped, without advancing the round robin, while no enemy is
+    /// in the maze. The selected slot itself can be waiting in the lair or dead.
     /// </remarks>
     public void AdvanceOneTick(IReadOnlyList<MonsterEntity> monsters)
     {
         _divider++;
 
-        if (_divider < B8TickDivider)
-            return;
-
-        _divider = 0;
-        _b8++;
-
-        foreach (MonsterEntity monster in monsters)
+        if (_divider == B8TickDivider)
         {
-            if (monster.ChaseTimer > 0)
-                monster.ChaseTimer--;
+            _divider = 0;
+            _b8++;
+
+            foreach (MonsterEntity monster in monsters)
+            {
+                if (monster.ChaseTimer > 0)
+                    monster.ChaseTimer--;
+            }
         }
 
-        if (!IsActivationWindowOpen())
+        if (_divider != 1 || !IsActivationWindowOpen() || !IsAnyEnemyInMaze(monsters))
             return;
 
         int selectedIndex = _roundRobinIndex & 0x03;
@@ -184,6 +189,20 @@ public sealed class EnemyChaseSystem
             if (bfsDir != MonsterDir.None)
                 monster.PreferredDirection = bfsDir;
         }
+    }
+
+    /// <summary>
+    /// Returns whether at least one enemy has its arcade active bit set.
+    /// </summary>
+    private static bool IsAnyEnemyInMaze(IReadOnlyList<MonsterEntity> monsters)
+    {
+        foreach (MonsterEntity monster in monsters)
+        {
+            if (monster.CollisionActive)
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

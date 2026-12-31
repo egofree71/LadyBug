@@ -8,7 +8,8 @@ using LadyBug.Gameplay.Gates;
 namespace LadyBug.Tests.Mame;
 
 /// <summary>One enemy slot, in gameplay coordinates.</summary>
-internal readonly record struct EnemyObservation(bool Active, Vector2I Position, MonsterDir Direction);
+internal readonly record struct EnemyObservation(
+    bool Active, bool Waiting, Vector2I Position, MonsterDir Direction);
 
 /// <summary>One video frame, in gameplay coordinates.</summary>
 internal sealed record MameSample
@@ -19,7 +20,9 @@ internal sealed record MameSample
     public required bool IsGameplayTick { get; init; }
 
     public required int PreferenceCounter { get; init; } // 61B9
+    public required int SpeedAccumulator { get; init; }  // 61B5
     public required int LifeSeconds { get; init; }       // 61B8
+    public required int LifeTicks { get; init; }         // 61B8 and divider 61B6
     public required Vector2I PlayerPosition { get; init; }
     public required Vector2I PlayerDirection { get; init; }
     public required EnemyObservation[] Enemies { get; init; }
@@ -55,31 +58,46 @@ internal sealed class MameRecording
     /// <summary>
     /// Recordings used by the replay tests. To add one, gzip the JSONL file into
     /// Mame/Recordings and list it here with the level that was played. Give the last
-    /// useful sample when the player lost the life before the end of the recording.
+    /// useful sample when the player lost the life before the end of the recording, and
+    /// tell whether it started before the first enemy left the lair.
     /// </summary>
     public static IReadOnlyList<MameRecording> All { get; } = new[]
     {
         Load("20261230_221846_001", level: 1),
         Load("20261230_221904_002", level: 1),
-        Load("20261231_182227_001", level: 1, lastSample: 426)
+        Load("20261231_182227_001", level: 1, lastSample: 426),
+        Load("20261231_184306_001", level: 1, coversLifeStart: true),
+        Load("20261231_182947_001", level: 2, lastSample: 960),
+        Load("20261231_183021_003", level: 2, lastSample: 1215)
     };
 
-    private MameRecording(string name, int level, IReadOnlyList<MameSample> samples)
+    private MameRecording(string name, int level, IReadOnlyList<MameSample> samples, bool coversLifeStart)
     {
         Name = name;
         Level = level;
         Samples = samples;
+        CoversLifeStart = coversLifeStart;
     }
 
     public string Name { get; }
     public int Level { get; }
     public IReadOnlyList<MameSample> Samples { get; }
 
+    /// <summary>True when recording started before the first enemy left the lair.</summary>
+    public bool CoversLifeStart { get; }
+
+    /// <summary>
+    /// True when preferences are derived from the player on this tick, false when the
+    /// arcade uses the Z80 R register. The 61B9 threshold depends on the level parity.
+    /// </summary>
+    public bool IsDeterministic(MameSample sample) =>
+        sample.PreferenceCounter >= (Level % 2 != 0 ? 0x90 : 0x24);
+
     /// <summary>Consecutive samples around each arcade gameplay tick.</summary>
     public IEnumerable<(MameSample Previous, MameSample Current)> GameplayTicks() =>
         Samples.Zip(Samples.Skip(1)).Where(pair => pair.Second.IsGameplayTick);
 
-    private static MameRecording Load(string name, int level, int? lastSample = null)
+    private static MameRecording Load(string name, int level, int? lastSample = null, bool coversLifeStart = false)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "Mame", "Recordings",
             $"observation_interactive_{name}.jsonl.gz");
@@ -100,6 +118,13 @@ internal sealed class MameRecording
                 case "start":
                     Require(samples.Count == 0, name, "unexpected start record");
                     JsonElement initial = record.GetProperty("initial");
+                    foreach (JsonElement enemy in initial.GetProperty("enemies").EnumerateArray())
+                    {
+                        int sprite = Hex(enemy, "sprite"), slot = enemy.GetProperty("slot").GetInt32();
+                        Require(sprite == 0 || sprite == EnemyLevelCatalog.GetEnemySpriteInfo(level, slot).SpriteCode,
+                            name, $"enemy sprite {sprite:X2} does not match level {level}");
+                    }
+
                     int borderPeriod = HexByte(initial.GetProperty("ram6000_62AF").GetString()!, BorderPeriodOffset);
                     Require(borderPeriod == EnemyReleaseBorderTimer.GetTicksPerTileForLevel(level), name,
                         $"border period {borderPeriod} does not match level {level}");
@@ -117,9 +142,12 @@ internal sealed class MameRecording
                     break;
 
                 case "end":
+                    // Loading a state also ends a recording; what precedes remains valid
+                    // when the last useful sample is given.
+                    string reason = record.GetProperty("reason").GetString()!;
                     Require(record.GetProperty("samples").GetInt32() == samples.Count &&
-                            record.GetProperty("reason").GetString() == "key",
-                        name, "incomplete recording");
+                            (reason == "key" || reason == "state_load" && lastSample != null),
+                        name, $"incomplete recording ({reason})");
                     ended = true;
                     break;
             }
@@ -127,7 +155,7 @@ internal sealed class MameRecording
 
         Require(ended, name, "missing end record");
         Require(lastSample is null || lastSample < samples.Count, name, "last sample out of range");
-        return new MameRecording(name, level, samples.Take(lastSample + 1 ?? samples.Count).ToArray());
+        return new MameRecording(name, level, samples.Take(lastSample + 1 ?? samples.Count).ToArray(), coversLifeStart);
     }
 
     private static MameSample ReadSample(JsonElement data, MameSample? previous, string name)
@@ -149,11 +177,14 @@ internal sealed class MameRecording
             Index = index,
             IsGameplayTick = elapsed == 1,
             PreferenceCounter = counter,
+            SpeedAccumulator = Hex(timers, "61B5"),
             LifeSeconds = Hex(timers, "61B8"),
+            LifeTicks = Hex(timers, "61B8") * 60 + 60 - Hex(timers, "61B6"),
             PlayerPosition = ArcadeFrame.PlayerPosition(Hex(player, "x"), Hex(player, "y")),
             PlayerDirection = ArcadeFrame.Directions(Hex(player, "currentDir")).ToVector(),
             Enemies = data.GetProperty("enemies").EnumerateArray().Select(enemy => new EnemyObservation(
                 enemy.GetProperty("collisionActive").GetBoolean(),
+                enemy.GetProperty("bit0").GetBoolean(),
                 ArcadeFrame.EnemyPosition(Hex(enemy, "x"), Hex(enemy, "y")),
                 ArcadeFrame.Directions(Hex(enemy, "dir")))).ToArray(),
             Preferred = HexArray(work, "preferred").Select(ArcadeFrame.Directions).ToArray(),

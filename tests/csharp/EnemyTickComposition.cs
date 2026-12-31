@@ -17,7 +17,7 @@ internal sealed class EnemyTickComposition(int level)
 {
     public EnemyBasePreferenceSystem BasePreferences { get; } = new(level);
     public EnemyChaseSystem Chase { get; } = new(level);
-    private readonly EnemySpeedSystem _speed = new();
+    public EnemySpeedSystem Speed { get; } = new();
 
     public void AdvanceOneTick(
         TestBoard board,
@@ -34,7 +34,7 @@ internal sealed class EnemyTickComposition(int level)
         updateChaseTimers();
         Chase.ApplyBfsOverride(enemies, board.Navigation, board.Playfield.ArcadePixelToLogicalCell);
 
-        int subSteps = _speed.ComputeStepsForThisTick(level, lifeSeconds());
+        int subSteps = Speed.ComputeStepsForThisTick(level, lifeSeconds());
         var movement = new EnemyMovementAi(board.Playfield);
 
         foreach (MonsterEntity enemy in enemies.Where(enemy => enemy.MovementActive))

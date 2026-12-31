@@ -19,7 +19,7 @@ Requires the .NET 8 SDK and access to NuGet for the first restore.
 | `csharp/EnemyMovementRulesTests.cs` | Movement rules the recordings do not exercise |
 | `csharp/EnemyTimingRulesTests.cs` | Documented speed, chase and preference timing |
 | `csharp/EnemyReleaseBorderTimerTests.cs` | Border timer |
-| `csharp/TestBoard.cs`, `EnemyTickComposition.cs` | Wiring of production classes |
+| `csharp/TestBoard.cs`, `EnemyTickComposition.cs`, `LifeClocks.cs` | Wiring of production classes |
 | `csharp/Mame/` | Recording reader, recordings, documented divergences |
 | `tools/mame/mame_interactive_observation.lua` | MAME recorder |
 
@@ -57,15 +57,14 @@ The failure message prints lines in the format of the file. Green therefore mean
    ```
 
 4. Add one line with the level played to `MameRecording.All`. If the player was
-   caught, also give the last sample before the pause (`lastSample`).
+   caught, also give the last sample before the pause (`lastSample`). Set
+   `coversLifeStart` when it starts before the first enemy leaves the lair.
 5. Run the tests, review the reported lines, and add them to
    `known-divergences.txt` once they are understood. Update the expected numbers of
-   deterministic windows and pickup pauses in `MameReplayTests`.
+   deterministic windows, pickup pauses and life events in `MameReplayTests`.
 
 The reader rejects incomplete or discontinuous files and a wrong border period for
-the declared level. The replays currently assume level 1: other levels need their
-own deterministic threshold in `MameReplayTests`, and fractional speeds need the
-accumulator phase.
+the declared level. It also checks the enemy sprite against the level.
 
 ## How samples are interpreted
 

@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using Godot;
 using LadyBug.Gameplay;
 
@@ -120,26 +122,31 @@ public static class EnemyMovementTuning
         };
     }
 
-    // Arcade gate-reversal probes (routine 0x4189), one near and one far pixel
-    // offset per direction. While moving between decision centers, the arcade
-    // reverses the enemy when the diagonal arm of a turning gate covers either
-    // probed pixel. Raw arcade offsets, on its mirrored vertical axis:
+    // Arcade gate-reversal probes (routine 0x4189). The arcade reverses the enemy when
+    // the diagonal arm of a turning gate covers one of these pixels. Documented raw
+    // offsets, on the mirrored arcade vertical axis:
     //   01 (left)  -> X - 1 and X - 3
     //   02 (down)  -> Y - 1 and Y - 7
     //   04 (right) -> X + 2 and X + 8
     //   08 (up)    -> Y + 2 and Y + 4
+    // X - 3 is left out: a level-2 recording shows that it does not trigger a reversal.
+    private static readonly Vector2I[] GateReversalProbesLeft = { new(-1, 0) };
+    private static readonly Vector2I[] GateReversalProbesUp = { new(0, -2), new(0, -4) };
+    private static readonly Vector2I[] GateReversalProbesRight = { new(2, 0), new(8, 0) };
+    private static readonly Vector2I[] GateReversalProbesDown = { new(0, 1), new(0, 7) };
+
     /// <summary>
-    /// Gets the near and far arcade gate-reversal probe offsets for one direction.
+    /// Gets the arcade gate-reversal probe offsets for one direction.
     /// </summary>
-    public static (Vector2I Near, Vector2I Far) GetGateReversalProbes(MonsterDir dir)
+    public static IReadOnlyList<Vector2I> GetGateReversalProbes(MonsterDir dir)
     {
         return dir switch
         {
-            MonsterDir.Left => (new Vector2I(-1, 0), new Vector2I(-3, 0)),
-            MonsterDir.Up => (new Vector2I(0, -2), new Vector2I(0, -4)),
-            MonsterDir.Right => (new Vector2I(2, 0), new Vector2I(8, 0)),
-            MonsterDir.Down => (new Vector2I(0, 1), new Vector2I(0, 7)),
-            _ => (Vector2I.Zero, Vector2I.Zero)
+            MonsterDir.Left => GateReversalProbesLeft,
+            MonsterDir.Up => GateReversalProbesUp,
+            MonsterDir.Right => GateReversalProbesRight,
+            MonsterDir.Down => GateReversalProbesDown,
+            _ => Array.Empty<Vector2I>()
         };
     }
 

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using Godot;
 using LadyBug.Gameplay.Collectibles;
 using LadyBug.Gameplay.Enemies;
@@ -16,11 +15,6 @@ public sealed partial class VegetableBonusRuntime : Node2D
 {
     // Logical maze cell occupied by the central lair / vegetable pickup.
     private static readonly Vector2I LairLogicalCell = new(5, 5);
-
-    // Reflection handle used to read EnemyRuntime's private monster slots without
-    // replacing EnemyRuntime.cs in this direct-copy package.
-    private static readonly FieldInfo? EnemyRuntimeMonstersField =
-        typeof(EnemyRuntime).GetField("_monsters", BindingFlags.Instance | BindingFlags.NonPublic);
 
     // Stores each enemy's original MovementActive flag while the freeze is active.
     // CollisionActive is never changed, so frozen enemies remain fatal.
@@ -180,9 +174,9 @@ public sealed partial class VegetableBonusRuntime : Node2D
     /// </summary>
     private bool AreAllEnemiesInMaze()
     {
-        MonsterEntity[]? monsters = GetMonsters();
+        IReadOnlyList<MonsterEntity>? monsters = GetMonsters();
 
-        if (monsters == null || monsters.Length == 0)
+        if (monsters == null || monsters.Count == 0)
             return false;
 
         foreach (MonsterEntity monster in monsters)
@@ -199,7 +193,7 @@ public sealed partial class VegetableBonusRuntime : Node2D
     /// </summary>
     private void ApplyFrozenMovementState()
     {
-        MonsterEntity[]? monsters = GetMonsters();
+        IReadOnlyList<MonsterEntity>? monsters = GetMonsters();
 
         if (monsters == null)
             return;
@@ -230,7 +224,7 @@ public sealed partial class VegetableBonusRuntime : Node2D
         if (!_freezeMovementApplied)
             return;
 
-        MonsterEntity[]? monsters = GetMonsters();
+        IReadOnlyList<MonsterEntity>? monsters = GetMonsters();
 
         if (monsters != null)
         {
@@ -249,18 +243,11 @@ public sealed partial class VegetableBonusRuntime : Node2D
     }
 
     /// <summary>
-    /// Gets the private EnemyRuntime monster array through reflection.
-    /// This keeps this direct-copy package from replacing EnemyRuntime.cs.
+    /// Gets the enemy slots of the current board, or null before it is created.
     /// </summary>
-    private MonsterEntity[]? GetMonsters()
+    private IReadOnlyList<MonsterEntity>? GetMonsters()
     {
-        if (_level == null || EnemyRuntimeMonstersField == null)
-            return null;
-
-        EnemyRuntime? enemyRuntime = _level.VegetableSupport_EnemyRuntime;
-        return enemyRuntime == null
-            ? null
-            : EnemyRuntimeMonstersField.GetValue(enemyRuntime) as MonsterEntity[];
+        return _level?.VegetableSupport_EnemyRuntime?.Monsters;
     }
 
     /// <summary>

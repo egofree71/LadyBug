@@ -543,7 +543,10 @@ EnemyRuntime
 - rebuilds navigation and BFS guidance
 - prepares base preferences, advances chase timers and computes speed sub-steps
 - processes enemies in stable slot order
-- handles skull deaths, lair visibility, release and attempt reset
+- detects skull deaths and triggers release and attempt reset through EnemyLair
+
+EnemyLair
+- selects the waiting enemy, releases it and handles killed enemies, without scene nodes
 
 MonsterEntity
 - gameplay truth for one enemy slot
@@ -565,6 +568,7 @@ EnemyChaseSystem
 - owns the one-second divider, life-time counter, ROM-table activation windows,
   round-robin slot selection and chase-duration tables
 - can arm an enemy while it is still waiting in the lair
+- skips activation windows while no enemy is in the maze
 
 EnemySpeedSystem
 - converts the ROM speed tables into one shared sub-step count per tick

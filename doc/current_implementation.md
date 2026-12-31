@@ -111,6 +111,7 @@ scripts/
 │  ├─ enemies/
 │  │  ├─ EnemyBasePreferenceSystem.cs
 │  │  ├─ EnemyChaseSystem.cs
+│  │  ├─ EnemyLair.cs
 │  │  ├─ EnemyLevelCatalog.cs
 │  │  ├─ EnemyLevelDefinition.cs
 │  │  ├─ EnemyMovementAi.cs
@@ -1180,12 +1181,15 @@ assets/sprites/enemies/enemy_level8.png
 scripts/actors/EnemyController.cs
 scripts/gameplay/enemies/
 ├─ EnemyChaseSystem.cs
+├─ EnemyLair.cs
 ├─ EnemyLevelCatalog.cs
 ├─ EnemyLevelDefinition.cs
 ├─ EnemyMovementAi.cs
+├─ EnemyMovementSimulation.cs
 ├─ EnemyMovementTuning.cs
 ├─ EnemyNavigationCell.cs
 ├─ EnemyNavigationGrid.cs
+├─ EnemyPlayfield.cs
 ├─ EnemyReleaseBorderTimer.cs
 ├─ EnemyRuntime.cs
 ├─ EnemySpeedSystem.cs
@@ -1259,7 +1263,7 @@ both the navigation grid and the local playfield resolver.
 
 On every sub-step, including immediately after a decision-center choice,
 `EnemyMovementAi` also evaluates the precise rotating-gate reversal probes. The
-near/far offsets are Left (-1/-3), Up (-2/-4), Right (+2/+8), Down (+1/+7) on the
+near/far offsets are Left (-1), Up (-2/-4), Right (+2/+8), Down (+1/+7) on the
 movement axis. `EnemyPlayfield.IsTurningGateArmAt(...)` reports only the diagonal arm of
 a gate being turned; a gate at rest never reverses an enemy.
 
@@ -1276,6 +1280,12 @@ approximation of the Z80 R-register source.
 - round-robin enemy selector
 - chase duration tables at ROM 0x47AE / 0x47CD
 - optional hard-table selection
+
+Activation windows are skipped while no enemy is in the maze, and the life clock starts
+36 ticks after the maze-border timer.
+
+**EnemyLair** chooses the waiting enemy: the first free slot, each time an enemy leaves.
+A killed enemy stays out of play until the next exit unless the lair is empty.
 
 A waiting lair enemy may receive a chase timer. BFS guidance is applied after the
 enemy becomes movement-active.
@@ -1310,7 +1320,7 @@ Current implemented behavior:
 - outside decision centers, preferred direction and fallback are ignored and the enemy normally keeps its current direction
 - precise near/far gate probes can force an immediate reversal on any sub-step when they meet the diagonal arm of a gate being turned
 - normal local movement probes use simulator-derived directional offsets: left = X-1,Y; up = X,Y-7; right = X+8,Y; down = X,Y+2
-- gate-reversal probes use the arcade offsets in gameplay coordinates: left X-1/X-3, up Y-2/Y-4, right X+2/X+8, down Y+1/Y+7
+- gate-reversal probes use the arcade offsets in gameplay coordinates: left X-1, up Y-2/Y-4, right X+2/X+8, down Y+1/Y+7
 - enemy directions use a separate MonsterDir enum: Left=0x01, Up=0x02, Right=0x04, Down=0x08
 - navigation considers the static maze and current rotating-gate states
 - base preferred directions are recalculated continuously before chase/BFS override
@@ -1323,7 +1333,7 @@ Current implemented behavior:
 - a waiting enemy in the lair can be armed for chase, and its timer counts down normally
 - enemies collide with the player using the strict arcade-style window: abs(dx) < 9 and abs(dy) < 9
 - enemies can be frozen by the central vegetable bonus; while frozen, movement is skipped but collision remains fatal
-- enemies can be killed by skulls, return to the lair and later re-enter the normal release cycle
+- enemies can be killed by skulls; they return to the lair at the next enemy exit, or at once when the lair is empty
 
 ### 13.3 Enemy visual selection by level and slot
 

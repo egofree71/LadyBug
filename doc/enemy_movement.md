@@ -347,6 +347,8 @@ index is:
 min(0x0EA6[level] + (lifeSeconds >> 4), 15)
 ```
 
+The table is indexed directly by the visible level: its first entry is not used.
+
 The default table is at `0x0ED8`; the alternative difficulty table is at
 `0x0EE8`. The current Godot implementation computes the sub-step count once per
 fixed tick and shares it across all four enemies. Each enemy completes all of its
@@ -754,7 +756,10 @@ If an enemy's chase timer is nonzero:
 
 1. convert its pixel position to a logical cell
 2. read the cell's BFS direction
-3. if nonzero, overwrite that enemy's preferred direction in `61C4..61C7`
+3. overwrite that enemy's preferred direction in `61C4..61C7`
+
+The cell can still be empty while the arcade rebuilds the map; the preference is then 0.
+See `enemy_movement_mame_divergences.md`. The C# engine always uses a complete map.
 
 Validated runtime case:
 
@@ -811,9 +816,12 @@ Once per 60 simulation ticks:
 - elapsed life time advances, capped at `0xF0`;
 - active chase timers decrement;
 - the current level's activation window is evaluated;
+- the window is evaluated one tick later, and skipped while no enemy is in the maze;
 - if the window is open, `61D2` selects Enemy0 -> Enemy1 -> Enemy2 -> Enemy3;
 - an already-running timer causes that opportunity to be skipped;
-- an inactive enemy still waiting in the lair may be armed.
+- an inactive enemy still waiting in the lair, or dead, may be armed.
+
+The life clock starts 36 ticks after the maze-border timer and the B9 counter.
 
 Activation window:
 
@@ -830,6 +838,8 @@ level 2  -> B8 mod 8 == 5  (13, 21, 29...)
 level 4  -> B8 mod 4 == 3  (11, 15, 19, 23...)
 level 15 -> B8 mod 2 == 1  (5, 7, 9, 11...)
 ```
+
+Earlier windows are skipped because no enemy has left the lair yet.
 
 Chase duration is not indexed by activation rank. It is read from the duration
 table using elapsed life time:
@@ -995,7 +1005,7 @@ pixels ahead. The diagonal exists during one enemy update only.
 Implemented probe offsets:
 
 ```text
-raw 01, left  -> X-1 and X-3
+raw 01, left  -> X-1 (the documented X-3 is refuted by a recording)
 raw 02, down  -> raw Y-1 and Y-7 = gameplay Y+1 and Y+7
 raw 04, right -> X+2 and X+8
 raw 08, up    -> raw Y+2 and Y+4 = gameplay Y-2 and Y-4
@@ -1116,6 +1126,10 @@ Interpretation:
 - `0x05AE` is a slot-scan/helper path, clearly used in some setup/release contexts.
 - Normal in-round release/reinitialization often reaches `0x3061` through a path returning to `0x4474`.
 - A slot may be initialized as `0x82:58,86`, then appear as `0x81:58,86` while waiting/prepared in the lair.
+
+Observed slot order (recording `20261231_184306_001`): when an enemy leaves, the first
+free slot takes its place in the lair. A killed enemy waits for the next exit and never
+replaces the enemy already waiting. `EnemyLair` implements these rules.
 
 Godot implementation recommendation:
 
@@ -1464,13 +1478,13 @@ right X+8,Y
 down  X,Y+2
 ```
 
-Forced gate reversal uses the separate near/far offsets:
+Forced gate reversal uses separate offsets, given here in gameplay coordinates:
 
 ```text
-left  X-1 / X-3
-up    Y-1 / Y-7
+left  X-1
+up    Y-2 / Y-4
 right X+2 / X+8
-down  Y+2 / Y+4
+down  Y+1 / Y+7
 ```
 
 The current Godot implementation maps these probes to semantic rotating-gate
