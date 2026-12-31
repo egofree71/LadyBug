@@ -1,6 +1,6 @@
 # Player Movement System
 
-Project: Lady Bug remake in Godot 4.6.1 (.NET) with C#
+Project: Lady Bug remake in Godot 4.6.2 (.NET) with C#
 
 **Purpose of this document:**
 - describe the current movement model used for the player
@@ -73,8 +73,7 @@ PlayerController is the scene-facing orchestrator.
 
 It is responsible for:
 - reading the intended direction from PlayerInputState
-- running the movement motor at the fixed tick rate
-- advancing gate visual timers once per simulation tick through Level
+- running the movement motor once per fixed tick, when Level asks for it
 - updating sprite facing and render offset
 - applying the gameplay position to the Godot Node2D
 - updating PlayerDebugOverlay when player debug drawing is enabled
@@ -204,14 +203,15 @@ TickRate = 60.1145 Hz
 TickDuration = 1.0 / TickRate
 ```
 
-PlayerController uses an accumulator:
+Level owns the accumulator and advances the player once per tick, after the gates, the
+border timer and the enemies:
 
 ```text
-_accumulator += delta;
-while (_accumulator >= TickDuration)
+_simulationAccumulator += delta;
+while (_simulationAccumulator >= TickDuration)
 {
-	_accumulator -= TickDuration;
-	RunOneTick();
+	_simulationAccumulator -= TickDuration;
+	RunOneSimulationTick();
 }
 ```
 
@@ -445,8 +445,6 @@ This timing is intentionally stored in `PlayerMovementTuning.GetCollisionProfile
 
 ## 13. Collectible Pickup During Movement
 
-Collectible pickup is currently prototype-level, but the movement timing is now robust.
-
 PlayerController consumes collectibles by checking every PlayerMovementSegment reported by the movement motor.
 
 This is necessary because an assisted turn can move along two axes in a single tick.
@@ -455,9 +453,9 @@ If PlayerController only checked the final segment, it could miss a collectible 
 Current pickup behavior:
 - if the motor reports a snapped anchor, PlayerController checks that exact anchor
 - for each committed movement segment, PlayerController checks whether the segment crossed the destination cell anchor
-- Level delegates removal to CollectibleFieldRuntime
+- Level delegates removal to CollectibleFieldRuntime and applies the returned CollectiblePickupResult: score, words, multiplier or death
 
-Future scoring, letter, heart, and skull rules will need to replace the simple prototype removal behavior with richer pickup results.
+The central vegetable is separate: VegetableBonusRuntime collects it when the player is exactly at the center of its cell.
 
 ## 14. Sprite Facing and Render Offset
 
@@ -568,8 +566,8 @@ assisted turn crossing a collectible anchor during the requested-direction segme
 debug coordinate overlay above gates
 ```
 
-A simple tick-replay harness would be enough at first.
-It does not need to become a large testing framework immediately.
+None of them is automated yet. The enemy tests described in `regression_tests.md` show a
+possible method: MAME recordings already contain the player position and the inputs.
 
 ---
 

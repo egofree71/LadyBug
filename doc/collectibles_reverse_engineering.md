@@ -1,6 +1,6 @@
 # Collectibles Reverse Engineering
 
-Project: Lady Bug remake in Godot 4.6.1 / 4.6.2 (.NET) with C#
+Project: Lady Bug remake in Godot 4.6.2 (.NET) with C#
 
 ## Purpose
 
@@ -23,6 +23,7 @@ It covers:
 It does **not** currently cover:
 
 - vegetable spawning and enemy-freeze behavior
+  - see `current_implementation.md` for the bonus and `enemy_movement.md` for the freeze
 - the enemy-release maze-border timer in detail
   - see `gameplay_timers_reverse_engineering.md` for the separate maze-border / enemy-release timer
 - exact low-level color RAM animation outside gameplay-relevant color mode
@@ -560,9 +561,10 @@ EXTRA   = E X T R A
 Current Godot completion behavior:
 
 - completing `EXTRA` immediately awards one extra life through `PlayerLifeState.AddLife()`
-- completing `SPECIAL` increments a prototype free-game award counter and prints a debug message
+- completing `SPECIAL` awards three extra lives, in place of the arcade free game
+- the completed word is then reset so it can be earned again
 - the final arcade behavior says completing either word immediately advances to the next level, but the current remake does not implement that transition yet
-- the final arcade behavior says SPECIAL gives a free credit / free game, but the current remake does not implement arcade credit flow yet
+- the final arcade behavior says SPECIAL gives a free credit / free game, but the current remake has no credit flow
 
 ## Skull Collision Behavior
 
@@ -591,14 +593,14 @@ if collectible is skull:
 
 Current Godot behavior:
 
-- the skull is removed by `CollectibleFieldRuntime.TryConsume`
+- the skull is removed by `CollectibleFieldRuntime.TryConsume`, then all remaining skulls are removed
 - no score is awarded
 - `Level` decrements the current lives state
 - the HUD lives display is updated
 - normal gameplay is frozen
 - `PlayerController` starts the player death visual sequence
 - after death, the player respawns at `PlayerStartCell` if lives remain
-- if no lives remain, the current game-over placeholder is entered
+- if no lives remain, the GAME OVER overlay is shown and the game returns to the title screen
 
 The current death visual sequence is based on separate player-death reverse-engineering notes:
 
@@ -619,8 +621,7 @@ if collectible is flower:
 	remove flower
 ```
 
-Completing all required flowers / dots should eventually participate in the normal
-level-clear logic, but that level-clear system is not implemented yet.
+The level is cleared when all flowers, hearts and letters are collected.
 
 ## Recommended Godot Interpretation
 
@@ -769,7 +770,9 @@ Implemented:
 - HUD multiplier display
 - SPECIAL / EXTRA semantic word progress
 - EXTRA extra-life reward
-- SPECIAL placeholder award
+- SPECIAL three-life award
+- multiplier reset to x1 for each new level
+- level clear when all flowers, hearts and letters are collected
 - skull lethality
 - arcade-style player death visual sequence after skull pickup
 - 30-tick score / multiplier popup for heart / letter pickups
@@ -780,9 +783,6 @@ Not implemented yet:
 
 - immediate next-level transition when SPECIAL or EXTRA is completed
 - exact free-credit / free-game behavior for SPECIAL
-- level clear when all flowers / required collectibles are eaten
-- vegetable spawning, score, and enemy-freeze duration
-- enemy-release border timer behavior
 - exact visual score-popup tile mapping for all score/multiplier cases
 - exact visual color RAM writes for all letter/heart tiles
 - whether the first visible color at level start should always be blue or depends on game state

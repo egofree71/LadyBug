@@ -1,6 +1,6 @@
 # Project Architecture
 
-Project: Lady Bug remake in Godot 4.6.1 (.NET) with C#
+Project: Lady Bug remake in Godot 4.6.2 (.NET) with C#
 
 **Purpose of this document:**
 - describe the intended long-term architecture of the project
@@ -75,7 +75,7 @@ The final project architecture is intended to have these major layers:
    - level-clear / stage-transition temporary state
    - player death sequence coordination
    - player instance
-   - future enemy instances
+   - enemy instances
    - HUD integration
 
 4) Actor Systems
@@ -139,8 +139,11 @@ doc/
 ├─ collectibles_reverse_engineering.md
 ├─ player_movement.md
 ├─ enemy_movement.md
-├─ gates.md
-└─ reverse_engineering.txt
+├─ enemy_movement_mame_divergences.md
+├─ enemy_sprite_selection.md
+├─ gameplay_timers_reverse_engineering.md
+├─ maze_reverse_engineering.md
+└─ regression_tests.md
 ```
 
 ```text
@@ -159,10 +162,7 @@ scenes/
 ├─ player/
 │  └─ Player.tscn
 ├─ enemies/
-│  ├─ Enemy.tscn
-│  ├─ Soldier.tscn
-│  ├─ Bulldozer.tscn
-│  └─ OtherEnemyVariants.tscn
+│  └─ Enemy.tscn
 ├─ props/
 │  └─ BonusVegetable.tscn
 └─ ui/
@@ -202,17 +202,14 @@ scripts/
 │  ├─ PlayerTurnAssistFlags.cs
 │  ├─ PlayerTurnPath.cs
 │  ├─ PlayerTurnWindowDecision.cs
+│  ├─ PlayerTurnWindowMaps.cs
 │  ├─ PlayerTurnWindowResolver.cs
-│  ├─ EnemyController.cs
-│  ├─ EnemyAiState.cs
-│  ├─ EnemyMovementMotor.cs
-│  └─ EnemyMovementStepResult.cs
+│  └─ EnemyController.cs
 ├─ gameplay/
 │  ├─ maze/
 │  ├─ gates/
 │  ├─ collectibles/
 │  ├─ enemies/
-│  │  └─ EnemyReleaseBorderTimer.cs
 │  ├─ scoring/
 │  ├─ player/
 │  ├─ session/
@@ -227,9 +224,17 @@ scripts/
    └─ GameSession.cs
 ```
 
+```text
+tests/
+├─ csharp/       C# regression tests, see regression_tests.md
+└─ tools/mame/   MAME recorder
+```
+
 Important current deviation:
 - `WordProgressState` currently lives in `scripts/gameplay/collectibles/` because it is directly tied to collectible letter pickup effects.
 - A future refactor may move it to `scripts/gameplay/words/` or keep it under collectibles if that remains clearer.
+- `TitleScreen` currently lives in `scenes/ui/` and `scripts/ui/`.
+- All enemy types share `Enemy.tscn`; `EnemyLevelCatalog` selects their visuals.
 - `PlayerLifeState` currently lives in `scripts/gameplay/player/`; a future GameSession may own lives instead.
 
 ## 4. Main Application Flow
@@ -252,8 +257,8 @@ Important current deviation:
 Main should not contain gameplay logic.
 
 Current implementation:
-- Main still instantiates Level directly
-- screen flow is not implemented yet
+- Main starts on the title screen, instantiates Level, and returns to the title screen after the game-over overlay
+- GameplayScreen, GameOverScreen and HighScoreScreen do not exist yet
 
 ### 4.2 TitleScreen
 
@@ -326,8 +331,8 @@ Level should only manage one active playfield runtime.
 
 Current temporary implementation note:
 - Level currently owns ScoreState, HeartMultiplierState, WordProgressState, PlayerLifeState, the current level number, a minimal game-over flag, and the current prototype level-transition state
-- this is acceptable while the project has no screen flow
-- these should later move into GameSession or a GameplayScreen-owned session model when title/gameplay/game-over flow exists
+- this is acceptable while the screen flow is a simple title / gameplay / game-over loop
+- these should later move into GameSession or a GameplayScreen-owned session model when high scores or more screens need them
 
 ## 6. Level Architecture
 
@@ -411,7 +416,7 @@ MazeBorderTimerView
 - owns the generated border-timer sprites and maps timer state to white / green visuals
 
 EnemyReleaseBorderTimer
-- owns the countdown / reload timing for the future enemy-release border clock
+- owns the countdown / reload timing of the enemy-release border clock
 
 CollectibleScoreService
 - computes collectible base score and final score delta
@@ -426,7 +431,7 @@ PlayerDeathSequenceState
 - provides tick-accurate visual state for the player death sequence
 
 CollectiblePickupPopupState
-- tracks the short 30-tick heart / letter pickup pause state
+- tracks the 30-tick heart / letter pickup pause and the 33-tick vegetable pause
 
 CollectiblePickupPopupView
 - renders the temporary score / multiplier popup
@@ -442,7 +447,7 @@ VegetableBonusView
 - renders the current vegetable frame from assets/sprites/props/vegetables.png
 
 Level.VegetableBonus
-- current direct-copy integration bridge that installs VegetableBonusRuntime and exposes narrow Level support methods
+- integration bridge that installs VegetableBonusRuntime and exposes narrow Level support methods
 
 LevelTransitionOverlay
 - renders the temporary between-level PART screen
@@ -541,9 +546,7 @@ Current enemy architecture:
 EnemyRuntime
 - top-level coordinator owned by Level
 - owns the four logical enemy slots and their views
-- rebuilds navigation and BFS guidance
-- prepares base preferences, advances chase timers and computes speed sub-steps
-- processes enemies in stable slot order
+- delegates each enemy tick to EnemyMovementSimulation
 - detects skull deaths and triggers release and attempt reset through EnemyLair
 
 EnemyLair
@@ -622,7 +625,7 @@ Architectural rules:
 
 ## 9. Maze Border Timer / Enemy Release Clock Architecture
 
-The maze border timer is a board-level clock that visually communicates future enemy release.
+The maze border timer is a board-level clock that visually communicates the next enemy release.
 It should remain separate from the collectible heart / letter color cycle.
 
 Current implemented split:
@@ -638,7 +641,7 @@ EnemyReleaseBorderTimer
 - pure gameplay timing helper
 - implements the countdown / reload model reverse-engineered from the arcade border timer
 - exposes whether a visual step occurred
-- exposes whether the green fill completed and an enemy should be released later
+- exposes whether the green fill completed and an enemy should be released
 ```
 
 Current timing model:
@@ -651,7 +654,7 @@ Level 5+      -> one border step every 3 simulation ticks
 
 Architectural rule:
 - CollectibleColorCycle owns the 600-tick color mode for hearts and letters
-- EnemyReleaseBorderTimer owns the maze-border countdown and future enemy-release cadence
+- EnemyReleaseBorderTimer owns the maze-border countdown and enemy-release cadence
 - both advance from the Level-owned fixed tick, but they should not share logical state
 
 Current Level integration:
@@ -700,8 +703,9 @@ static maze legality
 + dynamic rotating gate legality
 ```
 
+Enemy interaction with gates is checked against MAME recordings.
+
 Future work:
-- verify enemy interaction with gates
 - refine rare player/gate edge cases only if testing shows mismatches
 
 ## 11. Item / Collectible Architecture
@@ -773,7 +777,7 @@ Current vegetable architecture:
 - it appears only when all four enemies are active in the maze
 - it is positioned at the enemy lair visual anchor, not at the normal player / collectible anchor
 - it gives score immediately, without popup and without heart multiplier
-- it temporarily freezes enemy movement while keeping enemy collisions active
+- it pauses the game for 33 ticks, then freezes enemy movement while keeping enemy collisions active
 - it does not participate in level-clear progress
 
 Important:
@@ -826,7 +830,7 @@ Current implemented rules:
 
 Future session architecture:
 - ScoreState should move from Level to GameSession
-- HeartMultiplierState may either reset per level or live in the stage/session state depending on the final arcade behavior being modeled
+- HeartMultiplierState resets to x1 for each level and can stay level-scoped
 - WordProgressState should probably move from Level to GameSession once stages and screen flow exist
 - lives should be owned by GameSession or a session-level LifeState
 - EXTRA should call into the life/session system to award an extra life
@@ -848,7 +852,7 @@ Current remake implementation:
 
 Long-term direction:
 - this should remain a high-level gameplay state, not a literal reproduction of temporary sprite RAM
-- enemy movement and other future timers should also pause while this state is active
+- enemy movement and all gameplay timers pause while this state is active
 - death, vegetable freeze and stage-clear transitions can use a similar board-level temporary state pattern
 - vegetable pickup uses the popup timer for its 33-tick pause but displays no popup; it awards score immediately and starts the enemy freeze
 
@@ -867,11 +871,12 @@ Current ownership is still inside Level:
 - Level asks CollectibleFieldRuntime whether progression collectibles remain
 - Level queues the next level when the board is cleared
 - if a final heart / letter popup is active, Level waits for it to finish
-- Level shows a simple LevelTransitionOverlay announcing the next PART number
+- Level keeps the cleared board visible and frozen for 120 ticks
+- Level shows LevelTransitionOverlay for the next PART
 - Level rebuilds board-local runtime state for the next level
-- Level preserves prototype session-like state such as score, lives, word progress and multiplier
+- Level preserves prototype session-like state such as score, lives and word progress; the heart multiplier returns to x1
 
-This is a practical intermediate architecture because Main still instantiates Level directly and there is no GameplayScreen / GameSession flow yet.
+This is a practical intermediate architecture because there is no GameplayScreen / GameSession flow yet.
 
 Long-term direction:
 - Level should eventually emit a StageComplete event rather than own the whole transition policy
@@ -879,14 +884,14 @@ Long-term direction:
 - LevelTransitionOverlay could become a dedicated intermission screen or a richer screen-owned overlay
 - the current F1 next-level shortcut should remain debug-only or be removed from release builds
 
-The current transition screen is intentionally simplified. It displays only the upcoming part number and does not yet reproduce the arcade screen that previews the upcoming collectible / vegetable information.
+The transition screen previews the next part number, vegetable, skulls, letters and hearts like the arcade, but through Godot UI controls rather than original tile / color RAM rendering.
 
 ## 14. Player Death / Respawn Architecture
 
-The player death path is now partially implemented.
+The player death path is implemented.
 
 Current remake implementation:
-- skull pickup enters the death path
+- a skull pickup or a contact with an active enemy enters the death path
 - Level decrements PlayerLifeState immediately
 - Level freezes normal board simulation
 - PlayerController hides the normal living sprite
@@ -897,7 +902,7 @@ Current remake implementation:
   - ghost zigzag upward movement
 - after the sequence:
   - if lives remain, PlayerController resets movement state to PlayerStartCell
-  - if no lives remain, Level enters a minimal game-over placeholder
+  - if no lives remain, LevelGameOverOverlay is shown and Main returns to the title screen
 
 Long-term direction:
 - keep death as a board-level temporary gameplay state
@@ -1028,7 +1033,7 @@ Current implementation:
 
 The following part of the target architecture is already implemented now:
 
-- Main scene
+- Main scene and title screen
 - Level scene
 - RotatingGate scene
 - Collectible scene
@@ -1052,6 +1057,7 @@ The following part of the target architecture is already implemented now:
 - MazeBorderTimerView
 - EnemyReleaseBorderTimer
 - EnemyRuntime / enemy movement runtime helpers
+- automated enemy regression tests against MAME recordings
 - EnemySpeedSystem with ROM-table speed ramps and a shared fractional accumulator
 - level-aware enemy visual catalog for enemy_level1 through enemy_level8
 - ScoreState
@@ -1078,7 +1084,7 @@ The following part of the target architecture is already implemented now:
 - player death sequence and respawn
 - temporary heart / letter score popup with short freeze and player hide/restore
 - board-clear detection when all flowers, hearts and letters are consumed
-- simplified PART transition screen between levels
+- PART transition screen between levels, with preview of the next level
 - Level-owned next-level board rebuild while preserving prototype session state
 - HUD display for score, lives, SPECIAL, EXTRA, and multipliers
 - maze-border timer visual layer
@@ -1118,19 +1124,18 @@ For the detailed current state, see:
 
 The largest remaining systems are:
 
-- TitleScreen
 - GameplayScreen
 - GameOverScreen
 - HighScoreScreen
 - GameSession
 - proper stage progression / stage flow controller
-- arcade-accurate intermission screen with upcoming item / vegetable preview
+- arcade-accurate rendering of the intermission screen
 - immediate next-level transition when SPECIAL or EXTRA is completed
 - remaining enemy timing, lair-transition and edge-case refinements where new arcade evidence justifies them
 - score / lives / word-progress migration to session-level ownership
 - high-score persistence
 - top score / credits / final arcade HUD elements
-- automated regression scenarios for player movement (enemy movement is covered by tests/csharp)
+- automated regression scenarios for player movement (enemy movement is covered, see regression_tests.md)
 
 ## 21. Architectural Guiding Principles
 
@@ -1155,12 +1160,11 @@ The architecture should continue to follow these rules:
 The player movement, level runtime, rotating gates, maze-border timer, collectible scoring, lives, death, HUD, and word-progress foundation are now stable enough to build on.
 
 The next major architectural expansions should happen around:
-- documenting and protecting movement behavior with regression scenarios
+- protecting player movement with regression scenarios
 - moving level clear and stage transition flow out of Level into GameplayScreen / GameSession when screen flow exists
 - GameSession / GameplayScreen extraction when state needs to persist cleanly across levels and screens
 - refining the maze-border / enemy-release interaction where arcade traces justify it
 - protecting the current arcade-informed enemy behavior and refining only validated edge cases
-- refining vegetable timing / arcade details only where testing justifies it
 
 Future refactoring candidates should be driven by new gameplay systems rather than by abstract cleanup alone.
 The major current Level extractions have already been done:
@@ -1195,7 +1199,7 @@ It should ultimately contain:
 - SPECIAL / EXTRA flow
 - HUD and other UI
 
-The project already has a solid movement, maze, rotating-gate, maze-border timer, coordinate, collision, collectible, vegetable bonus, scoring, HUD, lives, death, word-progress, enemy-runtime, and simplified level-transition foundation.
+The project already has a solid movement, maze, rotating-gate, maze-border timer, coordinate, collision, collectible, vegetable bonus, scoring, HUD, lives, death, word-progress, enemy-runtime, and level-transition foundation.
 
 The most important architectural shift since the previous version of this document is that Level now coordinates more board-level temporary states and prototype session-like state:
 - coordinate conversion is isolated

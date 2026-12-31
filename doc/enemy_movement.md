@@ -1,6 +1,6 @@
 # Enemy Movement
 
-Project: Lady Bug remake in Godot 4.6.1 (.NET / C#)
+Project: Lady Bug remake in Godot 4.6.2 (.NET / C#)
 
 Purpose of this document
 ------------------------
@@ -255,10 +255,20 @@ Current runtime classes:
 
 ```text
 EnemyRuntime
-    Coordinates the four enemy slots, views, lair visibility, release and reset.
-    Rebuilds navigation/BFS, prepares preferences, advances chase timing, asks
-    EnemySpeedSystem for one global sub-step count, then processes Enemy0..Enemy3
-    in stable slot order. Skull collision is checked after every sub-step.
+    Owns the four enemy slots and their views, and connects them to Level: release,
+    skull contacts, vegetable freeze, reset after a death.
+
+EnemyMovementSimulation
+    Owns the enemy tick order and the stateful systems below, without scene nodes.
+    Processes Enemy0..Enemy3 in stable slot order. EnemyRuntime checks skulls after
+    every sub-step that ends at a cell center.
+
+EnemyLair
+    Chooses the waiting enemy, releases it and handles killed enemies.
+
+EnemyPlayfield
+    Gives the AI its geometry: cells, legal steps, turning gate arms, and the cell
+    that chasing enemies aim at.
 
 MonsterEntity
     Stores the gameplay state of one enemy slot: arcade-pixel position,
@@ -704,14 +714,15 @@ deterministic PRNG approximation so the behavior is varied and reproducible.
 Current Godot implementation note:
 
 ```text
-PrepareBasePreferredDirections();
 TickAndActivateChaseTimersIfNeeded();
+PrepareBasePreferredDirections();
 ApplyChaseBfsOverride();
 UpdateEnemies();
 ```
 
 The important rule is that base preferences are prepared before the BFS/chase
-override. Chase remains authoritative for enemies with active chase timers.
+override. Chase remains authoritative for enemies with active chase timers. Timers are
+advanced first: an enemy whose chase ends on a tick follows its base preference on that tick.
 
 BFS chase system
 ----------------
@@ -760,7 +771,8 @@ If an enemy's chase timer is nonzero:
 3. overwrite that enemy's preferred direction in `61C4..61C7`
 
 The cell can still be empty while the arcade rebuilds the map; the preference is then 0.
-See `enemy_movement_mame_divergences.md`. The C# engine always uses a complete map.
+See `enemy_movement_mame_divergences.md`. The C# engine always uses a complete map, the one
+of the previous tick like the arcade.
 
 Validated runtime case:
 
@@ -1087,9 +1099,8 @@ Then later:
 ```csharp
 void InitMonsterSlot(MonsterEntity monster)
 {
-	monster.Direction = MonsterDir.Down;
-	monster.X = 0x58;
-	monster.Y = 0x86;
+	monster.Direction = MonsterDir.Up;      // raw 08, up on screen
+	monster.ArcadePixelPos = LairPosition;  // raw 58,86
 	monster.RuntimeState = MonsterRuntimeState.WaitingInLair;
 }
 ```
@@ -1150,7 +1161,7 @@ instead of a single "spawn active monster" call.
 Maze-border timer / release cadence
 -----------------------------------
 
-Confirmed from code reading; release path still being mapped.
+Confirmed by code reading and by recordings of levels 1 to 5.
 
 Relevant RAM:
 
@@ -1166,7 +1177,7 @@ Relevant routines:
 0x39B1 = border timer update
 ```
 
-Known period table from earlier analysis:
+Period table:
 
 ```text
 Level 1     -> 9 ticks per border step
@@ -1266,18 +1277,13 @@ This matches the normal collision window `< 9` pixels.
 Implementation:
 
 ```csharp
-if (EnemyFreezeTimer > 0)
-{
-	EnemyFreezeTimer--;
+// EnemyMovementSimulation. The countdown follows the life clock, not the ticks.
+freeze.AdvanceOneTick(chaseSystem.LifeSecondChanged);
 
-	// Do not update enemy AI or enemy movement.
-}
-else
-{
-	UpdateEnemies();
-}
+if (freeze.IsActive)
+	return; // After the preference counter and the guidance map: see the algorithm below.
 
-// Always check collision, even while frozen.
+// Level always checks collision afterwards, even while frozen.
 CheckPlayerEnemyCollisions();
 ```
 
@@ -1389,9 +1395,10 @@ The current Godot board tick can be summarized as:
 Advance gates
 Advance maze-border timer / possibly release enemy
 Update enemy system
-Update player movement
-Check player/enemy collision
 Advance collectible color cycle
+Update player movement
+Check vegetable pickup
+Check player/enemy collision
 ```
 
 The exact placement of the collectible color-cycle tick is less critical than
@@ -1524,8 +1531,16 @@ MonsterEntity
     Owns per-enemy position, directions, chase timer and runtime flags.
 
 EnemyRuntime
-    Coordinates fixed-tick update order, four slots, views, release, skulls,
-    reset, chase and speed sub-steps.
+    Owns the four slots and their views; handles release, skulls, freeze and reset.
+
+EnemyMovementSimulation
+    Owns the enemy tick order, without scene nodes.
+
+EnemyLair
+    Owns the choice of the waiting enemy.
+
+EnemyFreeze
+    Owns the vegetable freeze countdown.
 
 EnemyMovementAi
     Implements center decisions, fallback, precise gate reversal and one-pixel movement.
@@ -1545,7 +1560,7 @@ EnemySpeedSystem
 EnemyNavigationGrid
     Stores allowed directions and BFS directions.
 
-Level / PlayfieldCollisionResolver / LevelGateRuntime
+EnemyPlayfield / PlayfieldCollisionResolver
     Expose semantic static-wall and rotating-gate validation.
 
 EnemyReleaseBorderTimer
@@ -1590,9 +1605,9 @@ Remaining approximations / open points:
 - rejected-direction mask does not persist across multiple sub-steps of one enemy frame
 - semantic Godot gate model replaces literal local tile-code filtering
 - exact lair/release visual and low-level state transitions remain simplified
-- exact arcade vegetable duration / visual timing remains approximate
+- what the arcade displays during the vegetable pause is not known
 - differences measured against MAME recordings: see `enemy_movement_mame_divergences.md`
-- automated tests cover enemy movement and timing, not the full project
+- automated tests cover enemy movement and timing, not the full project: see `regression_tests.md`
 ```
 
 Recommended implementation order
@@ -1603,7 +1618,7 @@ problem-driven rather than a new broad reverse-engineering cycle:
 
 1. Keep the current implementation as a stable checkpoint.
 2. Preserve four-slot, skull-return, vegetable and player-collision invariants.
-3. Add lightweight regression scenarios before changing chase, speed or gate probes.
+3. Run the regression tests after any change to chase, speed, freeze or gate probes.
 4. Refine lair visuals, PRNG behavior or difficulty mapping only when new evidence
    or a visible gameplay problem justifies it.
 5. Avoid unrelated movement refactors merely to mirror the original RAM layout.
@@ -1641,11 +1656,15 @@ Open / configurable:
 - persistent 61C1-like mask semantics across multiple sub-steps
 - literal local tile-code filtering around every rotating-gate geometry
 - exact visual/lair state progression after 0x81 / 0x82 transitions
-- exact arcade vegetable duration and low-level visual cadence
+- low-level visual cadence of the vegetable
 ```
 
 Regression scenarios to preserve
 --------------------------------
+
+The automated tests described in `regression_tests.md` cover the movement, preference, chase
+and freeze rules below. Fatal contacts, vegetable appearance and what is preserved after a
+death still have to be checked in the game.
 
 Core slot / lair cycle:
 
@@ -1671,7 +1690,7 @@ a center 180-degree turn can be fallback rather than forced reversal
 outside centers, no broad boundary result causes reversal
 precise gate probes reverse only on the diagonal arm of a turning gate
 no gate causes stable straight movement without ping-pong reversals
-skull collision is checked after every sub-step
+skull collision is checked after every sub-step, at cell centers
 ```
 
 Preferences and chase:

@@ -2,7 +2,8 @@
 
 Ten recordings of levels 1 to 5 (13786 usable frames, moving player, 153 gate rotations,
 up to four active enemies, two enemies killed by skulls, two vegetables) are replayed by
-the automated tests. This document explains the differences they revealed. The exact list of remaining differences is in
+the automated tests described in `regression_tests.md`. This document explains the
+differences they revealed. The exact list of remaining differences is in
 `tests/csharp/Mame/known-divergences.txt` and the tests keep it up to date.
 
 | Difference | Status |

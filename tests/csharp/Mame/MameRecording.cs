@@ -55,6 +55,11 @@ internal sealed class MameRecording
 {
     private const int NavigationStride = 16; // 6200..62AF: 16 bytes per maze row
     private const int BorderPeriodOffset = 0xAB; // 60AB in the RAM dump starting at 6000
+    private const string Schema = "mame-interactive-observation-v2";
+
+    // Raw enemy byte: direction in the high nibble, and these two bits.
+    private const int ActiveBit = 0x02;
+    private const int WaitingBit = 0x01;
 
     /// <summary>
     /// Recordings used by the replay tests. To add one, gzip the JSONL file into
@@ -109,6 +114,7 @@ internal sealed class MameRecording
         using var reader = new StreamReader(new GZipStream(File.OpenRead(path), CompressionMode.Decompress));
 
         List<MameSample> samples = new();
+        GateDefinition[]? gates = null;
         int firstFrame = 0;
         bool ended = false;
 
@@ -121,31 +127,29 @@ internal sealed class MameRecording
             switch (record.GetProperty("type").GetString())
             {
                 case "start":
-                    Require(samples.Count == 0, name, "unexpected start record");
-                    JsonElement initial = record.GetProperty("initial");
-                    foreach (JsonElement enemy in initial.GetProperty("enemies").EnumerateArray())
-                    {
-                        // An empty slot can keep the sprite of the previous level.
-                        int sprite = Hex(enemy, "sprite"), slot = enemy.GetProperty("slot").GetInt32();
-                        bool used = (Hex(enemy, "raw") & 0x03) != 0;
-                        Require(!used || sprite == EnemyLevelCatalog.GetEnemySpriteInfo(level, slot).SpriteCode,
-                            name, $"enemy sprite {sprite:X2} does not match level {level}");
-                    }
-
-                    int borderPeriod = HexByte(initial.GetProperty("ram6000_62AF").GetString()!, BorderPeriodOffset);
+                    Require(gates == null, name, "unexpected start record");
+                    Require(record.GetProperty("schema").GetString() == Schema, name, $"schema is not {Schema}");
+                    int borderPeriod = HexByte(record.GetProperty("ram6000_62AF").GetString()!, BorderPeriodOffset);
                     Require(borderPeriod == EnemyReleaseBorderTimer.GetTicksPerTileForLevel(level), name,
                         $"border period {borderPeriod} does not match level {level}");
-                    firstFrame = initial.GetProperty("tick0").GetProperty("mameFrame").GetInt32();
-                    samples.Add(ReadSample(initial.GetProperty("tick0"), null, name));
+                    gates = record.GetProperty("gates").EnumerateArray().Select(gate => new GateDefinition(
+                        gate.GetProperty("id").GetInt32(),
+                        new Vector2I(gate.GetProperty("x").GetInt32(), gate.GetProperty("y").GetInt32()))).ToArray();
                     break;
 
                 case "frame":
-                    JsonElement data = record.GetProperty("data");
-                    Require(samples.Count > 0 &&
-                            data.GetProperty("tick").GetInt32() == samples.Count &&
-                            data.GetProperty("mameFrame").GetInt32() == firstFrame + samples.Count,
+                    int frame = record.GetProperty("mameFrame").GetInt32();
+                    if (samples.Count == 0)
+                    {
+                        firstFrame = frame;
+                        RequireSprites(record, level, name);
+                    }
+
+                    Require(gates != null &&
+                            record.GetProperty("tick").GetInt32() == samples.Count &&
+                            frame == firstFrame + samples.Count,
                         name, $"sample {samples.Count} is not consecutive");
-                    samples.Add(ReadSample(data, samples[^1], name));
+                    samples.Add(ReadSample(record, gates!, samples.LastOrDefault(), name));
                     break;
 
                 case "end":
@@ -165,12 +169,14 @@ internal sealed class MameRecording
         return new MameRecording(name, level, samples.Take(lastSample + 1 ?? samples.Count).ToArray(), coversLifeStart);
     }
 
-    private static MameSample ReadSample(JsonElement data, MameSample? previous, string name)
+    private static MameSample ReadSample(
+        JsonElement data, GateDefinition[] gates, MameSample? previous, string name)
     {
         JsonElement player = data.GetProperty("player");
         JsonElement work = data.GetProperty("enemyWork");
         JsonElement timers = data.GetProperty("timers");
-        string map = data.GetProperty("logicalMaze6200_62AF").GetString()!;
+        string gateTiles = data.GetProperty("gates").GetString()!;
+        string map = data.GetProperty("maze6200_62AF").GetString()!;
         MazeSize size = new(TestBoard.GameMaze.Width, TestBoard.GameMaze.Height);
 
         // The byte counter 61B9 decrements exactly once per gameplay tick.
@@ -185,44 +191,59 @@ internal sealed class MameRecording
             IsGameplayTick = elapsed == 1,
             PreferenceCounter = counter,
             SpeedAccumulator = Hex(timers, "61B5"),
-            FreezeSeconds = Hex(timers, "freeze61E1"),
+            FreezeSeconds = Hex(timers, "61E1"),
             LifeSeconds = Hex(timers, "61B8"),
             LifeTicks = Hex(timers, "61B8") * 60 + 60 - Hex(timers, "61B6"),
             PlayerPosition = ArcadeFrame.PlayerPosition(Hex(player, "x"), Hex(player, "y")),
             PlayerDirection = ArcadeFrame.Directions(Hex(player, "currentDir")).ToVector(),
-            Enemies = data.GetProperty("enemies").EnumerateArray().Select(enemy => new EnemyObservation(
-                enemy.GetProperty("collisionActive").GetBoolean(),
-                enemy.GetProperty("bit0").GetBoolean(),
-                ArcadeFrame.EnemyPosition(Hex(enemy, "x"), Hex(enemy, "y")),
-                ArcadeFrame.Directions(Hex(enemy, "dir")))).ToArray(),
+            Enemies = data.GetProperty("enemies").EnumerateArray().Select(ReadEnemy).ToArray(),
             Preferred = HexArray(work, "preferred").Select(ArcadeFrame.Directions).ToArray(),
             ChaseTimers = HexArray(work, "chaseTimers").ToArray(),
-            Gates = data.GetProperty("gates").EnumerateArray()
-                .Select((gate, slot) => ReadGate(gate, previous?.Gates[slot], name, index)).ToArray(),
+            Gates = gates.Select((gate, slot) =>
+                ReadGate(gate, HexByte(gateTiles, slot), previous?.Gates[slot], name, index)).ToArray(),
             Allowed = ReadMap(map, size, value => value >> 4),
             Guidance = ReadMap(map, size, value => value & 0x0F)
         };
     }
 
-    private static RotatingGateRuntimeState ReadGate(
-        JsonElement gate, RotatingGateRuntimeState? previous, string name, int sample)
+    // An empty slot can keep the sprite of the previous level.
+    private static void RequireSprites(JsonElement data, int level, string name)
     {
-        string tile = gate.GetProperty("tile").GetString()!;
+        int slot = 0;
+        foreach (JsonElement enemy in data.GetProperty("enemies").EnumerateArray())
+        {
+            int raw = Hex(enemy, "raw"), sprite = Hex(enemy, "sprite");
+            Require((raw & (ActiveBit | WaitingBit)) == 0 ||
+                    sprite == EnemyLevelCatalog.GetEnemySpriteInfo(level, slot).SpriteCode,
+                name, $"enemy sprite {sprite:X2} does not match level {level}");
+            slot++;
+        }
+    }
 
+    private static EnemyObservation ReadEnemy(JsonElement enemy)
+    {
+        int raw = Hex(enemy, "raw");
+        return new EnemyObservation(
+            (raw & ActiveBit) != 0,
+            (raw & WaitingBit) != 0,
+            ArcadeFrame.EnemyPosition(Hex(enemy, "x"), Hex(enemy, "y")),
+            ArcadeFrame.Directions(raw >> 4));
+    }
+
+    private static RotatingGateRuntimeState ReadGate(
+        GateDefinition gate, int tile, RotatingGateRuntimeState? previous, string name, int sample)
+    {
         // Diagonal tiles are displayed for one frame. The player turned the gate during
         // that tick, so enemies meet the turning gate on the next one.
-        if (tile is "42" or "48")
+        if (tile is 0x42 or 0x48)
         {
             Require(previous != null, name, $"sample {sample}: gate already turning");
-            return previous!.IsRotating ? previous : Turn(previous, tile == "48");
+            return previous!.IsRotating ? previous : Turn(previous, tile == 0x48);
         }
 
-        Require(tile is "36" or "3E", name, $"sample {sample}: unknown gate tile {tile}");
-        JsonElement pivot = gate.GetProperty("pivot");
-        return new RotatingGateRuntimeState(
-            gate.GetProperty("godotGateId").GetInt32(),
-            new Vector2I(pivot.GetProperty("x").GetInt32(), pivot.GetProperty("y").GetInt32()),
-            tile == "36" ? GateLogicalState.BlocksVertical : GateLogicalState.BlocksHorizontal);
+        Require(tile is 0x36 or 0x3E, name, $"sample {sample}: unknown gate tile {tile:X2}");
+        return new RotatingGateRuntimeState(gate.Id, gate.Pivot,
+            tile == 0x36 ? GateLogicalState.BlocksVertical : GateLogicalState.BlocksHorizontal);
     }
 
     // Pushes a copy of the gate from a side that displays the recorded diagonal.
@@ -259,6 +280,8 @@ internal sealed class MameRecording
         if (!condition)
             throw new InvalidDataException($"MAME recording {name}: {problem}.");
     }
+
+    private readonly record struct GateDefinition(int Id, Vector2I Pivot);
 
     private readonly record struct MazeSize(int Width, int Height);
 }

@@ -66,6 +66,22 @@ The failure message prints lines in the format of the file. Green therefore mean
 The reader rejects incomplete or discontinuous files and a wrong border period for
 the declared level. It also checks the enemy sprite against the level.
 
+## Recording format
+
+`mame-interactive-observation-v2`: one JSON object per line, memory bytes in hexadecimal.
+
+| Line | Content |
+| --- | --- |
+| `start` | Gate pivots and VRAM addresses, DIP switches, dump of the RAM and VRAM |
+| `frame` | Player, four enemy slots, enemy work area, timers, inputs, gate tiles, navigation map |
+| `end` | Number of frames and reason |
+
+- `gates` holds one tile per gate, two digits each, in the order of the `start` line.
+- The enemy `raw` byte holds the direction (high nibble), the active bit (`02`) and the
+  waiting-in-the-lair bit (`01`).
+- `timers` and `enemyWork` contain more than the tests read. They help to explain a
+  difference without recording again.
+
 ## How samples are interpreted
 
 - One video frame is one gameplay tick when the byte counter `61B9` decrements.

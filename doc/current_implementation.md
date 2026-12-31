@@ -48,6 +48,7 @@ It does not describe systems that are only planned.
 - doc/
 - scenes/
 - scripts/
+- tests/ (automated tests, hidden from Godot; see `regression_tests.md`)
 
 **Important currently used scene files:**
 
@@ -111,6 +112,7 @@ scripts/
 │  ├─ enemies/
 │  │  ├─ EnemyBasePreferenceSystem.cs
 │  │  ├─ EnemyChaseSystem.cs
+│  │  ├─ EnemyFreeze.cs
 │  │  ├─ EnemyLair.cs
 │  │  ├─ EnemyLevelCatalog.cs
 │  │  ├─ EnemyLevelDefinition.cs
@@ -196,7 +198,8 @@ doc/
 ├─ enemy_sprite_selection.md
 ├─ gameplay_timers_reverse_engineering.md
 ├─ maze_reverse_engineering.md
-└─ player_movement.md
+├─ player_movement.md
+└─ regression_tests.md
 ```
 
 **Important currently used visual assets:**
@@ -665,9 +668,10 @@ Level.cs is currently the runtime coordinator for one active board.
 - Level owns the fixed gameplay simulation tick
 - board-level systems are advanced before the player
 - the maze-border timer is advanced as a normal board-level system
-- the enemy runtime is advanced before the player, then player/enemy collision is checked after player movement
-- while the vegetable freeze timer is active, enemy movement is skipped but player/enemy collision remains active
-- while a pickup popup is active, normal gameplay is frozen and only the popup timer advances
+- the enemy runtime is advanced before the player, then the vegetable pickup and the player/enemy collision are checked after player movement
+- while the vegetable freeze is active, enemy movement is skipped but player/enemy collision remains active
+- while a pickup popup or the vegetable pause is active, normal gameplay is frozen and only the pause timer advances
+- after a level is cleared, the board stays visible and frozen for 120 ticks before the PART screen
 - while the player death sequence is active, normal gameplay is frozen and only the death animation advances
 - while the HUD-to-maze life-entry animation is active, normal gameplay is frozen and the player sprite is hidden until the animation reaches the start cell
 - while the level-transition screen is active, normal gameplay is frozen and only the transition timer advances
@@ -765,7 +769,7 @@ Current implementation detail:
 - consumed immediately
 - adds 10 points multiplied by the active heart multiplier
 - no popup is shown
-- if it was the final remaining progression collectible, the next-level transition can start immediately
+- if it was the final remaining progression collectible, the next-level transition starts immediately with the end-of-level pause
 
 **Heart:**
 - consumed and scored according to the current color
@@ -820,9 +824,9 @@ A level is considered cleared when no flower, heart or letter remains in the col
 Skulls do not block level completion.
 
 Level checks this after each non-skull collectible pickup:
-- if the last collectible was a flower, the transition can start immediately
+- if the last collectible was a flower, the end-of-level pause starts immediately
 - if the last collectible was a heart or letter, the normal pickup popup finishes first
-- after the popup finishes, the level-transition screen is shown
+- the board then stays visible and frozen for 120 ticks before the level-transition screen is shown
 
 ### 7.8 Bonus vegetable
 
@@ -895,6 +899,7 @@ step 3 = x5
 - after the blue-heart score is applied, the multiplier step advances
 - multiplier step is capped at step 3, which corresponds to x5
 - the HUD highlights x2, x3, and x5 as they are unlocked
+- the multiplier returns to x1 when the next PART screen appears
 
 ### 8.3 CollectibleScoreService
 
@@ -965,7 +970,7 @@ scripts/level/CollectiblePickupPopupView.cs
 ```
 
 **Current behavior:**
-- shown only when the player collects a heart or a letter
+- shown only when the player collects a heart or a letter; the vegetable uses the same state for its 33-tick pause, without popup
 - displayed at the logical cell where the heart / letter was consumed
 - top label displays the base score value: 100, 300, or 800
 - bottom label displays the active multiplier when multiplier > 1
@@ -1184,7 +1189,9 @@ assets/sprites/enemies/enemy_level8.png
 
 scripts/actors/EnemyController.cs
 scripts/gameplay/enemies/
+├─ EnemyBasePreferenceSystem.cs
 ├─ EnemyChaseSystem.cs
+├─ EnemyFreeze.cs
 ├─ EnemyLair.cs
 ├─ EnemyLevelCatalog.cs
 ├─ EnemyLevelDefinition.cs
@@ -1206,13 +1213,19 @@ scripts/gameplay/enemies/
 
 **EnemyRuntime** is the top-level enemy coordinator owned by Level.
 It creates the runtime Enemies parent if needed, instantiates four enemy views,
-owns the four logical enemy slots, rebuilds navigation and BFS guidance, prepares
-base preferences, advances chase timing, computes the global speed sub-step count,
-checks skull deaths after each sub-step, exposes collision-active monsters to
-Level, handles release from the lair, and resets attempt-level enemy state after
-player death.
+owns the four logical enemy slots, checks skull deaths after each sub-step, starts the
+vegetable freeze, exposes collision-active monsters to Level, handles release from the
+lair through EnemyLair, and resets attempt-level enemy state after player death.
 
-The runtime preserves the arcade processing order: the sub-step count is computed
+**EnemyMovementSimulation** owns the enemy tick without scene nodes, so the automated
+tests run the same code as the game. On each tick it:
+- advances the life clock, chase timers and vegetable freeze
+- rebuilds the allowed directions from the maze and gates
+- prepares base preferences, then applies the chase guidance of the previous tick
+- rebuilds the chase guidance for the next tick
+- moves the enemies, unless they are frozen
+
+It preserves the arcade processing order: the sub-step count is computed
 once per fixed tick, then Enemy0 completes all of its sub-steps before Enemy1,
 Enemy2 and Enemy3. When the vegetable freeze is active, the simulation skips enemy
 movement updates but Level still checks collision-active monsters after player movement,
@@ -1266,7 +1279,7 @@ fallback order Left, Down, Right, Up. Candidate directions are validated through
 both the navigation grid and the local playfield resolver.
 
 On every sub-step, including immediately after a decision-center choice,
-`EnemyMovementAi` also evaluates the precise rotating-gate reversal probes. The
+`EnemyMovementAi` also evaluates one precise rotating-gate reversal probe. Its
 offsets are Left (-1), Up (-4), Right (+8), Down (+7) on the
 movement axis. `EnemyPlayfield.IsTurningGateArmAt(...)` reports only the diagonal arm of
 a gate being turned; a gate at rest never reverses an enemy.
@@ -1599,14 +1612,16 @@ When the final progression collectible is consumed:
 
 ```text
 last flower consumed
--> PART screen starts immediately
+-> board stays visible and frozen for 120 ticks
+-> PART screen
 
 last heart / letter consumed
 -> normal score popup runs first
--> PART screen starts after the popup ends
+-> board stays visible and frozen for 120 ticks
+-> PART screen
 ```
 
-Normal board simulation is frozen while the transition screen is active. The HUD-to-maze life-entry animation is not replayed for normal level transitions: the active player life is carried into the next board and placed directly at the start cell after the PART screen ends.
+Normal board simulation is frozen during the pause and while the transition screen is active. The HUD-to-maze life-entry animation is not replayed for normal level transitions: the active player life is carried into the next board and placed directly at the start cell after the PART screen ends.
 
 ### 18.3 Transition overlay
 
@@ -1640,7 +1655,7 @@ Current preview-plan behavior:
 - the next normal CollectibleSpawnPlanner.Generate(...) call for the same level returns the cached plan
 - this makes the skull count, letter icons, and heart icons shown on the PART screen match the collectibles spawned when the board starts
 
-Current duration:
+Current duration of the PART screen:
 
 ```text
 120 fixed simulation ticks, roughly two seconds
@@ -1656,8 +1671,9 @@ score
 lives
 SPECIAL progress
 EXTRA progress
-heart multiplier step
 ```
+
+The heart multiplier returns to x1.
 
 The following board-local runtime state is rebuilt:
 
@@ -1823,8 +1839,9 @@ The following is already implemented and functional:
 - enemies can be killed by skulls and return to the lair
 - bonus vegetables can appear in the central area
 - collecting a bonus vegetable awards the current level vegetable bonus score
-- collecting a bonus vegetable freezes enemy movement temporarily
+- collecting a bonus vegetable pauses the game for 33 ticks, then freezes enemy movement temporarily
 - frozen enemies remain fatal on contact
+- enemy movement and timing are checked by automated tests against MAME recordings of levels 1 to 5
 - enemy visuals use the reverse-engineered arcade sprite/attribute selection rules, including four different enemy types per level from level 9 onward
 - all flowers, hearts and letters are now required for normal level clear
 - skulls do not block level clear
@@ -1883,7 +1900,7 @@ Current limitations include:
 A reasonable current priority is now:
 
 1) keep the current enemy fidelity pass as a stable checkpoint and avoid unrelated movement refactors
-2) protect the four-slot, skull-return, vegetable, chase, speed and rotating-gate behaviors with lightweight regression scenarios when practical
+2) run the regression tests (`regression_tests.md`) after any change to enemy behavior, and extend them when new recordings are available
 3) keep the current movement, gate, scoring, collectible, HUD, lives, death and level-transition systems stable
 4) refine enemy lair visuals, Z80-style pseudo-random behavior or difficulty-table mapping only if new evidence or a visible gameplay problem justifies the work
 5) continue the remaining screen-flow, high-score and session-state work independently from low-level enemy tuning

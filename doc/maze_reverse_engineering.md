@@ -1,6 +1,6 @@
 # Maze Reverse Engineering
 
-Project: Lady Bug remake in Godot 4.6.1 (.NET) with C#
+Project: Lady Bug remake in Godot 4.6.2 (.NET) with C#
 
 ## Purpose
 

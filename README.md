@@ -85,11 +85,19 @@ data/     JSON data for the maze and collectibles
 doc/      Notes, reverse-engineering documents and implementation details
 scenes/   Godot scenes
 scripts/  C# gameplay and runtime code
+tests/    Automated tests and MAME recorder
 ```
 
 ## Documentation
 
-Additional documentation is available in the `doc/` folder. It contains implementation notes and reverse-engineering material used during development.
+Additional documentation is available in the `doc/` folder:
+
+- [Current implementation](doc/current_implementation.md): what exists in the code now
+- [Architecture](doc/architecture.md): target structure of the whole game
+- [Regression tests](doc/regression_tests.md): how the enemies are compared with the arcade game, and how to run the tests
+- Player: [movement](doc/player_movement.md)
+- Enemies: [movement](doc/enemy_movement.md), [differences with MAME](doc/enemy_movement_mame_divergences.md), [sprites](doc/enemy_sprite_selection.md)
+- Reverse engineering: [collectibles](doc/collectibles_reverse_engineering.md), [timers](doc/gameplay_timers_reverse_engineering.md), [maze](doc/maze_reverse_engineering.md)
 
 ## Disclaimer
 
