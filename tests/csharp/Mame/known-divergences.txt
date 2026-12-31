@@ -6,6 +6,7 @@
 # The arcade stops an enemy for one tick when it touches a skull, before the cell center.
 20261231_184306_001 sample 791 slot 0: from (88,40) Up, arcade (88,40) Up, C# (88,39) Up
 20261231_184306_001 sample 3960 slot 0: from (45,134) Left, arcade (45,134) Left, C# (44,134) Left
+20261231_222736_001_level_6 sample 401 slot 1: from (88,56) Up, arcade (88,56) Up, C# (88,55) Up
 
 [deterministic preferences]
 

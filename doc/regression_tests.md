@@ -77,6 +77,7 @@ They are in `tests/csharp/Mame/Recordings/`, compressed. "Samples" is the usable
 | `20261231_192349_003_level_3` | 3 | 2333 | |
 | `20261231_192643_005_level_4` | 4 | 991 | |
 | `20261231_193412_001_level_5` | 5 | 1501 | Vegetable |
+| `20261231_222736_001_level_6` | 6 | 1006 | Enemy speed increasing during play; one enemy killed by a skull |
 
 ## Read a failure
 

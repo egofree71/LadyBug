@@ -1159,7 +1159,7 @@ instead of a single "spawn active monster" call.
 Maze-border timer / release cadence
 -----------------------------------
 
-Confirmed by code reading and by recordings of levels 1 to 5.
+Confirmed by code reading and by recordings of levels 1 to 6.
 
 Relevant RAM:
 

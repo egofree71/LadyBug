@@ -312,7 +312,7 @@ Measured in the MAME recordings described in `regression_tests.md`.
 | `61B9` | enemy preference counter: reloaded with `B3`, decrements every tick |
 | `61E1` | vegetable freeze, in life seconds |
 
-- The life clock starts 36 ticks after the border timer and `61B9`, on levels 1 to 5.
+- The life clock starts 36 ticks after the border timer and `61B9`, on levels 1 to 6.
 - `61E1` is set to 5 on pickup and decrements when the life second changes. The freeze
   therefore lasts 241 to 300 ticks.
 - All gameplay timers stop during a pickup pause: 30 ticks after a heart or a letter,

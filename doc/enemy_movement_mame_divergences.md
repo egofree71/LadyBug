@@ -1,7 +1,7 @@
 # Enemy Movement: Differences Observed Against MAME
 
-Ten recordings of levels 1 to 5 (13786 usable frames, moving player, 153 gate rotations,
-up to four active enemies, two enemies killed by skulls, two vegetables) are replayed by
+Eleven recordings of levels 1 to 6 (14792 usable frames, moving player, 169 gate rotations,
+up to four active enemies, three enemies killed by skulls, two vegetables) are replayed by
 the automated tests described in `regression_tests.md`. This document explains the
 differences they revealed. The exact list of remaining differences is in
 `tests/csharp/Mame/known-divergences.txt` and the tests keep it up to date.
@@ -24,10 +24,10 @@ differences they revealed. The exact list of remaining differences is in
 ## What matches
 
 - The maze and gate topology: all 121 cells, on every gameplay tick.
-- 37369 of 37371 enemy moves, when each tick starts from the arcade state. The two
+- 39011 of 39014 enemy moves, when each tick starts from the arcade state. The three
   others are the skull contacts described below.
-- Every deterministic preference and every complete chase guidance map (6612).
-- 52 of 57 deterministic windows from their first to their last sample, when the
+- Every deterministic preference and every complete chase guidance map (7071).
+- 57 of 62 deterministic windows from their first to their last sample, when the
   engine is initialized once and left running. The speed is computed by the engine.
 - The enemy speed, 1.0 and 1.2 pixels per tick, including the fractional accumulator.
 - The pickup pause: 30 ticks, 33 for the vegetable.
@@ -124,7 +124,7 @@ which starts before the first enemy leaves the lair:
 
 The first rule also explains the activation seconds previously documented for levels 2,
 4 and 15, which the tests now check from the start of a life. The 36-tick delay is
-the same in every recording, on levels 1 to 5.
+the same in every recording, on levels 1 to 6.
 
 ### 7. Lair slot order
 
@@ -145,7 +145,8 @@ previous one. Level 1 hid the error because the first two entries are both 0.
 
 The level-2 recordings measure 1.2 pixels per tick from second 72 to 91, where the engine
 gave 1.0. Only the direct index matches all the recordings. In particular, levels 4 and 9
-now start slower than the level before them, as the table specifies.
+now start slower than the level before them, as the table specifies. The level-6 recording
+also contains the change from 1.0 to 1.2 at second 16, during play.
 
 ### 9. Vegetable freeze and pause
 
@@ -170,8 +171,8 @@ the arcade tests `61E1` before the whole enemy update.
   previous tick. Whenever both maps gave different valid directions, the arcade followed
   the older one. This changed two recorded decisions.
 - The arcade finds the player's cell by dividing the mirrored `Y` by 16. The player changes
-  rows one pixel away from where the C# conversion placed the boundary. All 6572 maps
-  that could be checked agree. The previous test missed this because it took the target
+  rows one pixel away from where the C# conversion placed the boundary. All complete
+  maps agree. The previous test missed this because it took the target
   cell from the recording.
 
 A chase that ends on a tick also receives a base preference on that same tick.
@@ -181,7 +182,8 @@ A chase that ends on a tick also receives a base preference on that same tick.
 ### 11. Skull contact position
 
 The arcade kills an enemy slightly before the center of the skull cell, after stopping it
-for one tick: 2 pixels before the center when moving up, 5 pixels when moving left. The C#
+for one tick: 2 pixels before the center when moving up (two contacts), 5 pixels when
+moving left (one contact). The C#
 engine uses the center. The effect is limited to the last few pixels of an enemy that dies
 anyway. Contacts to the right and downward are not recorded.
 
@@ -193,13 +195,13 @@ not written yet. Its preference becomes 0 and, at a decision center, it keeps it
 direction instead of turning toward the player.
 
 Every null preference recorded during a chase corresponds to such an unwritten cell. This
-changed 8 decisions out of 459 chase decisions, and explains the five remaining windows.
+changed 8 decisions out of 470 chase decisions, and explains the five remaining windows.
 The number of cells written in time depends on the Z80 workload, so reproducing it would
 require cycle-level emulation. The C# engine always uses a complete map.
 
 ## Not covered by the recordings
 
-- levels above 5, and speeds above 1.2 pixels per tick;
+- levels above 6, and speeds above 1.2 pixels per tick;
 - a killed enemy returning to an empty lair;
 - a chase window that opens during a vegetable freeze;
 - what the arcade displays during the vegetable pause: the traces only hold numbers;

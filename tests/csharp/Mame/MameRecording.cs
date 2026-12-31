@@ -78,7 +78,8 @@ internal sealed class MameRecording
         Load("20261231_192134_001_legume", level: 2),
         Load("20261231_192349_003_level_3", level: 3, lastSample: 2332),
         Load("20261231_192643_005_level_4", level: 4, lastSample: 990),
-        Load("20261231_193412_001_level_5", level: 5)
+        Load("20261231_193412_001_level_5", level: 5),
+        Load("20261231_222736_001_level_6", level: 6)
     };
 
     private MameRecording(string name, int level, IReadOnlyList<MameSample> samples, bool coversLifeStart)

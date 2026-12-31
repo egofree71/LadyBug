@@ -64,7 +64,7 @@ public sealed class MameReplayTests
             }
         }
 
-        Assert.Equal((9, 2), (pickups, vegetables));
+        Assert.Equal((11, 2), (pickups, vegetables));
     }
 
     /// <summary>
@@ -290,7 +290,7 @@ public sealed class MameReplayTests
                     divergences.Add($"{recording.Name} from sample {window[0].Index}: {divergence}");
             }
 
-        Assert.Equal(57, windows);
+        Assert.Equal(62, windows);
         DivergenceBaseline.Verify("free-running windows", divergences);
     }
 

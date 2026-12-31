@@ -1841,7 +1841,7 @@ The following is already implemented and functional:
 - collecting a bonus vegetable awards the current level vegetable bonus score
 - collecting a bonus vegetable pauses the game for 33 ticks, then freezes enemy movement temporarily
 - frozen enemies remain fatal on contact
-- enemy movement and timing are checked by automated tests against MAME recordings of levels 1 to 5
+- enemy movement and timing are checked by automated tests against MAME recordings of levels 1 to 6
 - enemy visuals use the reverse-engineered arcade sprite/attribute selection rules, including four different enemy types per level from level 9 onward
 - all flowers, hearts and letters are now required for normal level clear
 - skulls do not block level clear
